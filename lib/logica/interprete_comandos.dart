@@ -1,9 +1,11 @@
 import '../models/catalogo_clases.dart';
+import 'datos_en_texto.dart';
 
 /// Qué quiso decir el usuario.
 enum TipoComando {
   queHayEnfrente,
   dondeEsta,
+  leerTexto,
   guiarCamino,
   detenerGuia,
   repetir,
@@ -13,7 +15,12 @@ enum TipoComando {
 }
 
 class Comando {
-  const Comando(this.tipo, {this.clase, this.objetoPedido});
+  const Comando(
+    this.tipo, {
+    this.clase,
+    this.objetoPedido,
+    this.queLeer = QueLeer.todo,
+  });
 
   final TipoComando tipo;
 
@@ -22,6 +29,9 @@ class Comando {
 
   /// Lo que dijo el usuario ("botella"), para poder responder si no lo conocemos.
   final String? objetoPedido;
+
+  /// Para leerTexto: todo el texto, o solo el vencimiento o el precio.
+  final QueLeer queLeer;
 }
 
 /// Pasa a minúsculas, quita tildes y signos: "¿Dónde está?" -> "donde esta".
@@ -99,6 +109,18 @@ Comando interpretarComando(String frase) {
     return const Comando(TipoComando.detenerGuia);
   }
 
+  // 1.5) Un dato puntual de un texto (antes de "dónde": "dónde está el precio")
+  if (tiene(['vence', 'vencimiento', 'caduca', 'caducidad', 'expira',
+      'vencio', 'vencido', 'vencida', 'caducado', 'caducada'])) {
+    return const Comando(TipoComando.leerTexto, queLeer: QueLeer.vencimiento);
+  }
+  if (tiene(['precio', 'cuesta', 'cuestan', 'valor']) ||
+      contiene('cuanto vale') ||
+      contiene('cuanto valen') ||
+      contiene('cuanto sale')) {
+    return const Comando(TipoComando.leerTexto, queLeer: QueLeer.precio);
+  }
+
   // 2) "¿Dónde está la botella?"
   final m = _patronDonde.firstMatch(t);
   if (m != null) {
@@ -116,6 +138,15 @@ Comando interpretarComando(String frase) {
       clase: _buscarClase(todas),
       objetoPedido: tokens.join(' '),
     );
+  }
+
+  // 2.5) "Lee esto", "¿qué dice aquí?" (antes de "qué hay": "qué hay escrito")
+  if (tiene(['lee', 'leeme', 'leer', 'leelo', 'leemelo', 'leela', 'leemela',
+          'lectura', 'escrito', 'escrita']) ||
+      contiene('que dice') ||
+      contiene('que pone') ||
+      contiene('que texto')) {
+    return const Comando(TipoComando.leerTexto);
   }
 
   // 3) Ir a un lugar (todavía no soportado) y guiar el camino

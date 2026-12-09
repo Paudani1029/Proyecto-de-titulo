@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:lumina/logica/datos_en_texto.dart';
 import 'package:lumina/logica/interprete_comandos.dart';
 
 void main() {
@@ -9,6 +10,12 @@ void main() {
     ('lumi que tengo enfrente', TipoComando.queHayEnfrente, null, null),
     ('¿Qué hay delante de mí?', TipoComando.queHayEnfrente, null, null),
     ('describe lo que ves', TipoComando.queHayEnfrente, null, null),
+    // Leer textos
+    ('Lumina, lee esto', TipoComando.leerTexto, null, null),
+    ('léeme lo que dice', TipoComando.leerTexto, null, null),
+    ('¿qué dice aquí?', TipoComando.leerTexto, null, null),
+    ('qué hay escrito en este papel', TipoComando.leerTexto, null, null),
+    ('puedes leer la etiqueta', TipoComando.leerTexto, null, null),
     ('Lumina ¿puedes decirme dónde está mi botella?', TipoComando.dondeEsta, 'bottle', 'botella'),
     ('¿dónde está el celular?', TipoComando.dondeEsta, 'cell phone', 'celular'),
     ('busca una silla', TipoComando.dondeEsta, 'chair', 'silla'),
@@ -57,6 +64,27 @@ void main() {
         expect(c.tipo, tipo);
         expect(c.clase, clase);
         expect(c.objetoPedido, objeto);
+      });
+    }
+  });
+
+  group('Leer un dato puntual', () {
+    final casosDato = <(String, QueLeer)>[
+      ('¿Qué dice aquí?', QueLeer.todo),
+      ('lee esto', QueLeer.todo),
+      ('¿cuándo vence?', QueLeer.vencimiento),
+      ('Lumina, ¿cuál es la fecha de vencimiento?', QueLeer.vencimiento),
+      ('¿está vencido?', QueLeer.vencimiento),
+      ('¿cuánto cuesta?', QueLeer.precio),
+      ('¿qué precio tiene?', QueLeer.precio),
+      ('¿dónde está el precio?', QueLeer.precio),
+      ('¿cuánto vale esto?', QueLeer.precio),
+    ];
+    for (final (frase, que) in casosDato) {
+      test('"$frase"', () {
+        final c = interpretarComando(frase);
+        expect(c.tipo, TipoComando.leerTexto);
+        expect(c.queLeer, que);
       });
     }
   });

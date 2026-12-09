@@ -49,9 +49,15 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
     );
   }
 
-  void _terminarBusqueda() {
+  void _terminarGuia() {
+    final leyendo = _asistente.leyendoTexto;
     _asistente.detenerBusqueda();
-    _mostrarAnuncio('Búsqueda terminada');
+    _asistente.detenerLectura();
+    _mostrarAnuncio(leyendo ? 'Lectura terminada' : 'Búsqueda terminada');
+  }
+
+  void _leer() {
+    unawaited(_asistente.leerTexto());
   }
 
   void _repetir() {
@@ -129,6 +135,13 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
           pista: 'Sigue mis indicaciones para encontrar $objeto',
           icono: Icons.mic,
           etiquetaBoton: 'Buscando $objeto. Toca para hablar con Lumina',
+        );
+      case EstadoAsistente.leyendo:
+        return (
+          titulo: 'Leyendo',
+          pista: 'Sigue mis indicaciones. Di “para” para terminar',
+          icono: Icons.mic,
+          etiquetaBoton: 'Leyendo un texto. Toca para hablar con Lumina',
         );
       case EstadoAsistente.guiando:
         return (
@@ -221,6 +234,11 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
         texto = c.brandStrong;
       case EstadoAsistente.buscando:
         etiqueta = 'Buscando';
+        fondo = c.brandPale;
+        punto = c.brand;
+        texto = c.brandStrong;
+      case EstadoAsistente.leyendo:
+        etiqueta = 'Leyendo';
         fondo = c.brandPale;
         punto = c.brand;
         texto = c.brandStrong;
@@ -577,12 +595,12 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
       child: Row(
         children: [
           Expanded(
-            // Mientras busca un objeto, este botón sirve para terminar la búsqueda
-            child: _asistente.buscando
+            // Mientras busca un objeto o guía una lectura, este botón la termina
+            child: _asistente.buscando || _asistente.leyendoTexto
                 ? BotonAccion(
                     icono: Icons.search_off,
                     etiqueta: 'Terminar',
-                    onTap: _terminarBusqueda,
+                    onTap: _terminarGuia,
                     activo: true,
                   )
                 : BotonAccion(
@@ -591,6 +609,14 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                     onTap: _alternarGuia,
                     activo: _asistente.modoGuia,
                   ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: BotonAccion(
+              icono: Icons.chrome_reader_mode,
+              etiqueta: 'Leer',
+              onTap: _leer,
+            ),
           ),
           const SizedBox(width: 8),
           Expanded(

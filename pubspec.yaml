@@ -45,6 +45,7 @@ dependencies:
   audioplayers: ^6.8.1
   supabase_flutter: ^2.18.3
   shared_preferences: ^2.5.6
+  google_mlkit_text_recognition: ^0.17.1
 
 dev_dependencies:
   flutter_test:

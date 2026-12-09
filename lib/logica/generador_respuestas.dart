@@ -297,7 +297,9 @@ List<Alerta> evaluarRiesgos(
 
 const String textoAyudaVoz =
     'Toca el círculo y dime: qué tengo enfrente. O: dónde está la botella. '
-    'O: guía mi camino. Para terminar la guía, di: para.';
+    'O: lee esto, para leer un texto. O: cuándo vence, o cuánto cuesta. '
+    'O: guía mi camino. '
+    'Para terminar, di: para.';
 
 const String textoActivarGuia =
     'Modo guía activado. Te avisaré si detecto obstáculos conocidos. '
