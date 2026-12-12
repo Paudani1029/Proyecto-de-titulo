@@ -7,21 +7,31 @@ import 'package:flutter/foundation.dart';
 import '../models/aviso_historial.dart';
 import '../models/deteccion.dart';
 import '../services/comandos_voz_service.dart';
+import '../services/descripcion_ia_service.dart';
 import '../services/detector_objetos.dart';
 import '../services/detector_onnx.dart';
 import '../services/fuente_imagen.dart';
 import '../services/fuente_imagen_esp32.dart';
 import '../services/fuente_imagen_telefono.dart';
 import '../services/lector_texto_service.dart';
+import '../services/muestreo_imagen.dart';
 import '../services/preferencias_camara.dart';
+import '../services/preferencias_emergencia.dart';
 import '../services/pulso_proximidad.dart';
+import '../services/recordatorios_service.dart';
+import '../services/sensor_caidas.dart';
+import '../services/servicios_telefono.dart';
 import '../services/voz_service.dart';
+import 'colores.dart';
+import 'emergencia.dart';
 import 'generador_respuestas.dart';
 import 'datos_en_texto.dart';
+import 'hora_fecha.dart';
 import 'guia_busqueda.dart';
 import 'guia_lectura.dart';
 import 'lector_textos.dart';
 import 'interprete_comandos.dart';
+import 'medicamentos.dart';
 
 /// Lo que la pantalla necesita saber para dibujarse.
 enum EstadoAsistente {
@@ -49,7 +59,11 @@ class Asistente extends ChangeNotifier {
     ComandosVozService? comandos,
     PulsoProximidad? pulso,
     LectorTexto? lector,
+    ServiciosTelefono? telefono,
+    DescripcionIa? ia,
   })  : _lector = lector ?? LectorTextoMlKit(),
+        _ia = ia ?? DescripcionIaSupabase(),
+        _telefono = telefono ?? ServiciosTelefonoAndroid(),
         _fuente = fuente ?? FuenteImagenTelefono(),
         _fuenteFija = fuente != null,
         _pulso = pulso ?? PulsoProximidad(),
@@ -64,7 +78,25 @@ class Asistente extends ChangeNotifier {
   final ComandosVozService _comandos;
   final PulsoProximidad _pulso;
   final LectorTexto _lector;
+  final ServiciosTelefono _telefono;
+  final DescripcionIa _ia;
+  bool _esperandoIa = false; // la descripción con IA tarda unos segundos
+  Timer? _relojRemedios;
+  final Set<String> _remediosAvisados = {};
   bool _leyendo = false; // lo último que dijo fue la lectura de un texto
+
+  /// Pedir ayuda al contacto de emergencia (la pantalla muestra la cuenta regresiva).
+  late final Emergencia emergencia = Emergencia(
+    telefono: _telefono,
+    decir: _decir,
+    nombreContacto: () => nombreContactoEmergencia.value,
+    telefonoContacto: () => telefonoContactoEmergencia.value,
+  );
+  late final SensorCaidas _sensorCaidas = SensorCaidas(alCaer: _alCaer);
+
+  /// La pantalla lo asigna para abrir la lupa cuando el usuario la pide por voz.
+  VoidCallback? alPedirLupa;
+  bool _lupaAbierta = false;
 
   // --- Estado visible ---
   bool _camaraLista = false;
@@ -82,6 +114,16 @@ class Asistente extends ChangeNotifier {
   bool get buscando => _busqueda != null;
   bool get leyendoTexto => _lectura != null;
 
+  /// true si la cámara en uso tiene linterna (la del teléfono).
+  bool get tieneLinterna => _fuente is ConLinterna;
+  bool get linternaEncendida {
+    final Object f = _fuente;
+    return f is ConLinterna && f.linternaEncendida;
+  }
+
+  /// Con la lupa abierta, Lumina Cam manda fotos más seguido.
+  set lupaAbierta(bool abierta) => _lupaAbierta = abierta;
+
   /// Nombre de lo que se está buscando ("la botella"), o null.
   String? get objetoBuscado => _busqueda?.nombre.conArticulo;
   String get ultimoMensaje => _ultimoMensaje;
@@ -91,7 +133,7 @@ class Asistente extends ChangeNotifier {
     if (_errorCamara) return EstadoAsistente.sinCamara;
     if (!_camaraLista) return EstadoAsistente.conectando;
     if (_escuchando) return EstadoAsistente.escuchando;
-    if (_pensando) return EstadoAsistente.pensando;
+    if (_pensando || _esperandoIa) return EstadoAsistente.pensando;
     if (_busqueda != null) return EstadoAsistente.buscando;
     if (_lectura != null) return EstadoAsistente.leyendo;
     if (_modoGuia) return EstadoAsistente.guiando;
@@ -133,6 +175,10 @@ class Asistente extends ChangeNotifier {
   void dispose() {
     _activo = false;
     _lectura = null; // corta el ciclo de lectura
+    detectarCaidas.removeListener(_configurarCaidas);
+    _relojRemedios?.cancel();
+    _sensorCaidas.detener();
+    emergencia.dispose();
     unawaited(_pulso.liberar());
     _lector.liberar();
     _comandos.liberar();
@@ -147,6 +193,15 @@ class Asistente extends ChangeNotifier {
   // ------------------------------------------------------------------
 
   Future<void> iniciar() async {
+    // Las caídas se vigilan aunque la cámara falle
+    _configurarCaidas();
+    detectarCaidas.addListener(_configurarCaidas);
+    // Con la app abierta, además de la notificación, Lumina lo dice en voz alta
+    _relojRemedios = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => _revisarRemedios(),
+    );
+
     if (!_fuenteFija && usarCamaraEsp32.value) {
       await usarCamara(esp32: true, alIniciar: true);
       return;
@@ -317,7 +372,8 @@ class Asistente extends ChangeNotifier {
 
   /// El usuario toca el círculo: se abre el micrófono (o se cancela si ya estaba abierto).
   Future<void> tocarCirculo() async {
-    if (_errorCamara || _pensando) return;
+    // Sin cámara igual se puede hablar: hora, batería, emergencia...
+    if (_pensando || _esperandoIa) return;
 
     if (_escuchando) {
       _cancelado = true;
@@ -360,6 +416,7 @@ class Asistente extends ChangeNotifier {
 
     // Un comando nuevo reemplaza a la lectura en curso ("para" y "repite" no)
     final sigueLectura = c.tipo == TipoComando.detenerGuia ||
+        c.tipo == TipoComando.cancelar ||
         c.tipo == TipoComando.repetir;
     if (_lectura != null && !sigueLectura) _lectura = null;
 
@@ -369,7 +426,21 @@ class Asistente extends ChangeNotifier {
         // respondiendo (para decir "para", por ejemplo)
         unawaited(leerTexto(que: c.queLeer));
       case TipoComando.queHayEnfrente:
+        if (_faltaCamara()) return;
         await _responderConFoto(describirEscena);
+      case TipoComando.describirIa:
+        await describirConIa();
+      case TipoComando.recordarMedicamento:
+        unawaited(recordarMedicamento(c.texto));
+      case TipoComando.cualMedicamento:
+        unawaited(leerTexto(
+          que: QueLeer.medicamento,
+          buscarDato: IdentificadorMedicamento(medicamentos.value).procesar,
+        ));
+      case TipoComando.listarMedicamentos:
+        _decir(describirMisRemedios(medicamentos.value));
+      case TipoComando.borrarMedicamento:
+        await _borrarRemedio(c.texto);
       case TipoComando.dondeEsta:
         if (c.clase == null || !_detector.conoce(c.clase!)) {
           // Objeto desconocido, no dicho o que el modelo actual no sabe detectar:
@@ -379,23 +450,38 @@ class Asistente extends ChangeNotifier {
             objetoPedido: c.objetoPedido,
             detecciones: const [],
           ));
-        } else {
+        } else if (!_faltaCamara()) {
           _iniciarBusqueda(c.clase!);
         }
       case TipoComando.guiarCamino:
         _activarGuia();
       case TipoComando.detenerGuia:
-        // "Para" corta primero la búsqueda; si no había, la guía de camino.
-        // Si estaba leyendo, la voz ya se cortó al tocar el círculo.
-        if (_lectura != null) {
-          detenerLectura();
-        } else if (estabaLeyendo && _busqueda == null && !_modoGuia) {
-          _decir('Listo, dejé de leer.');
-        } else if (_busqueda != null) {
-          detenerBusqueda();
+      case TipoComando.cancelar:
+        // Lo primero que se cancela es una emergencia en cuenta regresiva
+        if (emergencia.cancelar()) return;
+        _detener(estabaLeyendo);
+      case TipoComando.emergencia:
+        pedirAyuda();
+      case TipoComando.color:
+        await _responderConImagen(describirColor);
+      case TipoComando.luz:
+        await _responderConImagen(responderLuz);
+      case TipoComando.linterna:
+        await cambiarLinterna(c.encender);
+      case TipoComando.lupa:
+        final abrir = alPedirLupa;
+        if (abrir == null) {
+          _decir('No puedo abrir la lupa ahora.');
         } else {
-          _desactivarGuia();
+          abrir();
         }
+      case TipoComando.hora:
+        _decir(decirHora(DateTime.now()));
+      case TipoComando.fecha:
+        _decir(decirFecha(DateTime.now()));
+      case TipoComando.bateria:
+        final b = await _telefono.bateria();
+        _decir(decirBateria(b?.nivel, cargando: b?.cargando ?? false));
       case TipoComando.repetir:
         repetirUltimo();
       case TipoComando.ayuda:
@@ -405,8 +491,288 @@ class Asistente extends ChangeNotifier {
             'Si quieres, puedo avisarte de obstáculos: di, guía mi camino.');
       case TipoComando.desconocido:
         _decir('No entendí. Puedes decir: qué tengo enfrente, '
-            'dónde está la botella, lee esto, o guía mi camino.');
+            'dónde está la botella, lee esto, o guía mi camino. '
+            'Para más opciones, di: ayuda.');
     }
+  }
+
+  /// "Para": corta primero la búsqueda; si no había, la guía de camino.
+  /// Si estaba leyendo, la voz ya se cortó al tocar el círculo.
+  void _detener(bool estabaLeyendo) {
+    if (_lectura != null) {
+      detenerLectura();
+    } else if (estabaLeyendo && _busqueda == null && !_modoGuia) {
+      _decir('Listo, dejé de leer.');
+    } else if (_busqueda != null) {
+      detenerBusqueda();
+    } else {
+      _desactivarGuia();
+    }
+  }
+
+  /// Avisa y devuelve true si la cámara no está lista.
+  bool _faltaCamara() {
+    if (_errorCamara) {
+      _decir('Para eso necesito la cámara, y no está disponible. '
+          'Revisa el permiso de la aplicación.');
+      return true;
+    }
+    if (!_camaraLista) {
+      _decir('La cámara se está preparando. Inténtalo en unos segundos.');
+      return true;
+    }
+    return false;
+  }
+
+  // ------------------------------------------------------------------
+  // Color, luz, linterna y lupa
+  // ------------------------------------------------------------------
+
+  /// Toma una foto, la achica y responde con [armarRespuesta] (color o luz).
+  Future<void> _responderConImagen(
+    String Function(ImagenPequena) armarRespuesta,
+  ) async {
+    if (_faltaCamara()) return;
+    _pensando = true;
+    _notificar();
+    final imagen = await _enCola<ImagenPequena?>(() async {
+      final ruta = await _fuente.capturarFoto();
+      _registrarCaptura(ruta != null);
+      if (ruta == null) return null;
+      try {
+        return await leerImagenPequena(ruta);
+      } finally {
+        try {
+          await File(ruta).delete();
+        } catch (_) {}
+      }
+    });
+    _pensando = false;
+    if (imagen == null) {
+      _decir('No pude tomar la imagen. Inténtalo de nuevo.');
+      return;
+    }
+    _decir(armarRespuesta(imagen));
+  }
+
+  /// Prende o apaga la linterna del teléfono.
+  Future<void> cambiarLinterna(bool encender, {bool hablar = true}) async {
+    if (hablar && _faltaCamara()) return;
+    final ok = await _enCola<bool?>(() async {
+      final Object f = _fuente;
+      if (f is! ConLinterna) return null;
+      return f.cambiarLinterna(encender);
+    });
+    _notificar();
+    if (!hablar) return;
+    if (ok == null) {
+      _decir('La cámara Lumina no tiene linterna. Si necesitas luz, '
+          'cambia a la cámara del teléfono en Ajustes.');
+    } else if (!ok) {
+      _decir('No pude usar la linterna. Puede que este teléfono no tenga.');
+    } else {
+      _decir(encender ? 'Linterna encendida.' : 'Linterna apagada.');
+    }
+  }
+
+  /// Foto para la lupa. NO se borra: la lupa la borra al cerrarse.
+  Future<String?> fotoParaLupa() {
+    return _enCola<String?>(() async {
+      final ruta = await _fuente.capturarFoto();
+      _registrarCaptura(ruta != null);
+      return ruta;
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Descripción detallada con IA
+  // ------------------------------------------------------------------
+
+  /// "Descríbeme con detalle": manda la foto a Claude (vía Supabase). Si no se
+  /// puede (sin internet, sin sesión o desactivada), describe con el detector
+  /// del teléfono, que funciona siempre.
+  ///
+  /// No usa _pensando: la respuesta tarda unos segundos y mientras tanto la
+  /// vigilancia de peligros tiene que seguir funcionando.
+  Future<void> describirConIa() async {
+    if (_faltaCamara()) return;
+    _esperandoIa = true;
+    _notificar();
+    final ruta = await _enCola<String?>(() async {
+      final r = await _fuente.capturarFoto();
+      _registrarCaptura(r != null);
+      return r;
+    });
+    if (ruta == null) {
+      _esperandoIa = false;
+      _decir('No pude tomar la imagen. Inténtalo de nuevo.');
+      return;
+    }
+
+    try {
+      String? aviso;
+      if (usarDescripcionIa.value) {
+        _decir('Mirando con detalle…');
+        try {
+          final descripcion = await _ia.describir(ruta);
+          if (!_activo) return;
+          _decir(descripcion);
+          return;
+        } on ErrorIa catch (e) {
+          aviso = '${mensajeFalloIa(e.motivo)} Sin internet veo esto:';
+        }
+      } else {
+        aviso = 'La descripción detallada está desactivada, porque envía la '
+            'foto a internet. Se activa en Ajustes. Por ahora veo esto:';
+      }
+
+      final detecciones = await _enCola<List<Deteccion>?>(() async {
+        try {
+          return await _detector.detectar(ruta);
+        } catch (_) {
+          return null;
+        }
+      });
+      if (!_activo) return;
+      _decir(detecciones == null
+          ? '$aviso nada, no pude analizar la imagen.'
+          : '$aviso ${describirEscena(detecciones)}');
+    } finally {
+      _esperandoIa = false;
+      _notificar();
+      try {
+        await File(ruta).delete();
+      } catch (_) {}
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Remedios
+  // ------------------------------------------------------------------
+
+  /// "Recuérdame tomar esto a las 8": lee el nombre en la caja y guarda el
+  /// recordatorio diario.
+  Future<void> recordarMedicamento(String frase) async {
+    final horas = horasEnFrase(frase);
+    if (horas.isEmpty) {
+      _decir('¿A qué hora lo tomas? Dime, por ejemplo: recuérdame tomar esto '
+          'a las 8 de la mañana. O: cada 8 horas.');
+      return;
+    }
+    final lector = LectorNombreMedicamento();
+    await leerTexto(
+      que: QueLeer.medicamento,
+      buscarDato: (bloques) {
+        final nombre = lector.procesar(bloques);
+        if (nombre == null) return null;
+        unawaited(_guardarRemedio(nombre, horas));
+        return 'Listo. Te recordaré tomar $nombre ${describirHoras(horas)}, '
+            'todos los días. Si el nombre no quedó bien, puedes corregirlo '
+            'en Ajustes.';
+      },
+    );
+  }
+
+  Future<void> _guardarRemedio(String nombre, List<HoraToma> horas) async {
+    final primero = medicamentos.value.isEmpty;
+    await RecordatoriosService.agregar(nombre, horas);
+    if (!primero) return;
+    final permiso = await RecordatoriosService.pedirPermiso();
+    if (!permiso && _activo) {
+      await Future<void>.delayed(const Duration(seconds: 8));
+      _decir('No tengo permiso para mostrar notificaciones, así que solo te '
+          'avisaré con la aplicación abierta. Puedes darlo en los ajustes '
+          'del teléfono.');
+    }
+  }
+
+  Future<void> _borrarRemedio(String frase) async {
+    final lista = medicamentos.value;
+    if (lista.isEmpty) {
+      _decir('No tienes recordatorios de remedios.');
+      return;
+    }
+    final med = reconocerMedicamento([frase], lista) ??
+        (lista.length == 1 ? lista.first : null);
+    if (med == null) {
+      _decir('No supe cuál borrar. Dime el nombre, por ejemplo: borra el '
+          'recordatorio de ${lista.first.nombre}.');
+      return;
+    }
+    await RecordatoriosService.borrar(med.id);
+    _decir('Borré el recordatorio de ${med.nombre}.');
+  }
+
+  /// Si la app está abierta, dice en voz alta qué remedio toca.
+  void _revisarRemedios() {
+    if (!_activo || emergencia.activa) return;
+    final ahora = DateTime.now();
+    final toca = remediosDeAhora(medicamentos.value, ahora);
+    if (toca.isEmpty) return;
+    final clave = '${ahora.year}-${ahora.month}-${ahora.day} '
+        '${ahora.hour}:${ahora.minute}';
+    final nuevos = [
+      for (final m in toca)
+        if (_remediosAvisados.add('${m.id} $clave')) m,
+    ];
+    if (nuevos.isEmpty) return;
+    if (_remediosAvisados.length > 200) _remediosAvisados.clear();
+    unawaited(_pulso.exito());
+    final nombres = nuevos.map((m) => m.nombre).join(' y ');
+    _decir('Es hora de tomar $nombres.');
+  }
+
+  // ------------------------------------------------------------------
+  // Emergencia y caídas
+  // ------------------------------------------------------------------
+
+  /// "Auxilio" o el botón SOS: cuenta regresiva y luego avisa al contacto.
+  void pedirAyuda() {
+    if (emergencia.activa) return;
+    _lectura = null;
+    if (_busqueda != null) {
+      _busqueda = null;
+      _pulso.detener();
+    }
+    emergencia.pedirAyuda();
+  }
+
+  void _configurarCaidas() {
+    if (detectarCaidas.value) {
+      _sensorCaidas.iniciar();
+    } else {
+      _sensorCaidas.detener();
+    }
+  }
+
+  void _alCaer() {
+    if (!_activo || emergencia.activa) return;
+    unawaited(_pulso.exito()); // vibración fuerte para llamar la atención
+    if (!hayContactoEmergencia) {
+      _decir('Parece que te caíste. ¿Estás bien? Si necesitas ayuda, llama '
+          'al 131. Puedes agregar un contacto de emergencia en Ajustes.');
+      return;
+    }
+    _lectura = null;
+    if (_busqueda != null) {
+      _busqueda = null;
+      _pulso.detener();
+    }
+    emergencia.pedirAyuda(
+      motivo: 'posible caída',
+      segundos: 30,
+      mensajeInicial: 'Parece que te caíste. ¿Estás bien? Si no respondes en '
+          '30 segundos, aviso a ${emergencia.nombreContacto}. '
+          'Di: estoy bien, o toca Cancelar.',
+    );
+    // Después de la pregunta, se abre el micrófono para oír "estoy bien"
+    unawaited(Future<void>.delayed(const Duration(seconds: 9), () async {
+      if (_activo &&
+          emergencia.estado == EstadoEmergencia.cuentaRegresiva &&
+          !_escuchando) {
+        await tocarCirculo();
+      }
+    }));
   }
 
   // ------------------------------------------------------------------
@@ -415,8 +781,11 @@ class Asistente extends ChangeNotifier {
 
   /// Guía para encuadrar el texto y lo lee (o busca solo el dato pedido).
   /// Saca fotos seguidas hasta terminar; los avisos de peligro siguen activos.
-  Future<void> leerTexto({QueLeer que = QueLeer.todo}) async {
-    if (_errorCamara || !_camaraLista) return;
+  Future<void> leerTexto({
+    QueLeer que = QueLeer.todo,
+    String? Function(List<BloqueTexto>)? buscarDato,
+  }) async {
+    if (_faltaCamara()) return;
 
     // Las instrucciones de la búsqueda cortarían la lectura
     if (_busqueda != null) {
@@ -424,37 +793,62 @@ class Asistente extends ChangeNotifier {
       _pulso.detener();
     }
 
-    final guia = GuiaLectura(que: que, inicio: DateTime.now());
+    final guia =
+        GuiaLectura(que: que, inicio: DateTime.now(), buscarDato: buscarDato);
     _lectura = guia;
     _decir(guia.mensajeInicial);
 
-    while (_activo && identical(_lectura, guia)) {
-      // Mientras el usuario habla, ni fotos ni instrucciones
-      if (_escuchando || _pensando) {
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        continue;
-      }
+    // Con poca luz se prende la linterna sola (y se apaga al terminar)
+    var revisarLuz = tieneLinterna && !linternaEncendida;
+    var prendioLinterna = false;
+    try {
+      while (_activo && identical(_lectura, guia)) {
+        // Mientras el usuario habla, ni fotos ni instrucciones
+        if (_escuchando || _pensando) {
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          continue;
+        }
 
-      final bloques = await _leerFoto();
-      if (!_activo || !identical(_lectura, guia)) break; // la cancelaron
-      if (bloques == null) {
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-        continue;
-      }
+        double? brillo;
+        final bloques = await _leerFoto(
+          alMedirLuz: revisarLuz ? (b) => brillo = b : null,
+        );
+        if (!_activo || !identical(_lectura, guia)) break; // la cancelaron
+        if (bloques == null) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          continue;
+        }
+        if (brillo != null) {
+          revisarLuz = false;
+          if (brillo! < brilloPocaLuz) {
+            await cambiarLinterna(true, hablar: false);
+            prendioLinterna = linternaEncendida;
+            if (prendioLinterna) {
+              _decir('Hay poca luz. Prendí la linterna.');
+              await Future<void>.delayed(const Duration(milliseconds: 1500));
+              continue; // esta foto salió oscura: mejor tomar otra
+            }
+          }
+        }
 
-      final paso = guia.procesar(bloques, DateTime.now());
-      if (paso.terminada) _lectura = null;
-      if (paso.mensaje != null) {
-        _decir(paso.mensaje!);
-      } else if (paso.terminada) {
-        _notificar();
+        final paso = guia.procesar(bloques, DateTime.now());
+        if (paso.terminada) _lectura = null;
+        if (paso.mensaje != null) {
+          _decir(paso.mensaje!);
+        } else if (paso.terminada) {
+          _notificar();
+        }
+        if (paso.terminada) {
+          if (paso.exito) unawaited(_pulso.exito()); // vibración: "¡listo!"
+          _leyendo = paso.exito && que == QueLeer.todo;
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 150));
       }
-      if (paso.terminada) {
-        if (paso.exito) unawaited(_pulso.exito()); // vibración: "¡listo!"
-        _leyendo = paso.exito && que == QueLeer.todo;
-        break;
+    } finally {
+      if (prendioLinterna && _activo) {
+        await cambiarLinterna(false, hablar: false);
       }
-      await Future<void>.delayed(const Duration(milliseconds: 150));
     }
   }
 
@@ -466,12 +860,17 @@ class Asistente extends ChangeNotifier {
   }
 
   /// Toma una foto y devuelve el texto que encontró (null si falló la foto).
-  Future<List<BloqueTexto>?> _leerFoto() {
+  /// Con [alMedirLuz], además mide el brillo de la foto.
+  Future<List<BloqueTexto>?> _leerFoto({void Function(double)? alMedirLuz}) {
     return _enCola<List<BloqueTexto>?>(() async {
       final ruta = await _fuente.capturarFoto();
       _registrarCaptura(ruta != null);
       if (ruta == null) return null;
       try {
+        if (alMedirLuz != null) {
+          final img = await leerImagenPequena(ruta, ancho: 48);
+          if (img != null) alMedirLuz(brilloPromedio(img));
+        }
         return await _lector.leer(ruta);
       } catch (e) {
         debugPrint('Error al leer texto: $e');
@@ -554,7 +953,7 @@ class Asistente extends ChangeNotifier {
   }
 
   void _activarGuia() {
-    if (_errorCamara) return;
+    if (_faltaCamara()) return;
     _modoGuia = true;
     _huboAlerta = false;
     _libres = 0;
@@ -582,9 +981,11 @@ class Asistente extends ChangeNotifier {
       }
       final pausa = _busqueda != null
           ? 250
-          : _modoGuia
-              ? 400
-              : 1200;
+          : (_lupaAbierta && camaraEsp32 != null)
+              ? 300 // la lupa muestra las fotos de Lumina Cam
+              : _modoGuia
+                  ? 400
+                  : 1200;
       await Future<void>.delayed(Duration(milliseconds: pausa));
     }
   }

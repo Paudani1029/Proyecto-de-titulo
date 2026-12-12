@@ -77,6 +77,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Lumina envía tu ubicación a tu contacto de emergencia si pides ayuda o detecta una caída.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Lumina busca la cámara Lumina Cam en tu red Wi-Fi para recibir sus fotos.</string>
 	<key>NSAppTransportSecurity</key>

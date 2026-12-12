@@ -10,6 +10,9 @@ import 'screens/pantalla_principal.dart';
 import 'screens/pantalla_registro.dart';
 import 'services/cuenta_service.dart';
 import 'services/preferencias_camara.dart';
+import 'services/preferencias_emergencia.dart';
+import 'services/descripcion_ia_service.dart';
+import 'services/recordatorios_service.dart';
 import 'services/preferencias_service.dart';
 import 'theme/lumina_tema.dart';
 
@@ -25,6 +28,13 @@ Future<void> main() async {
 
   // Cámara elegida e IP de Lumina Cam (se guardan en este teléfono).
   await PreferenciasCamara.cargar();
+
+  // Contacto de emergencia y detección de caídas (también solo en este teléfono).
+  await PreferenciasEmergencia.cargar();
+
+  // Remedios y sus notificaciones, y si la descripción con IA está activada.
+  await RecordatoriosService.cargar();
+  await PreferenciasIa.cargar();
 
   // Si ya había una sesión guardada, trae sus ajustes sin bloquear el inicio.
   unawaited(PreferenciasService.cargar());

@@ -5,10 +5,15 @@ import 'package:flutter/material.dart';
 import '../logica/asistente.dart';
 import '../models/aviso_historial.dart';
 import '../services/banco_pruebas.dart';
+import '../logica/medicamentos.dart';
 import '../services/cuenta_service.dart';
+import '../services/descripcion_ia_service.dart';
 import '../services/detector_onnx.dart';
 import '../services/preferencias_camara.dart';
+import '../services/preferencias_emergencia.dart';
 import '../services/pulso_proximidad.dart';
+import '../services/recordatorios_service.dart';
+import '../services/servicios_telefono.dart';
 import '../theme/lumina_tema.dart';
 import 'lumina_widgets.dart';
 
@@ -168,9 +173,19 @@ class _ContenidoAyuda extends StatelessWidget {
           _linea(c, '“Lee esto”', ' te guía para encuadrar un texto y lo lee en voz alta.'),
           _linea(c, '“¿Cuándo vence?”', ' busca solo la fecha de vencimiento.'),
           _linea(c, '“¿Cuánto cuesta?”', ' busca solo el precio.'),
+          _linea(c, '“¿Qué billete es?”', ' reconoce billetes chilenos.'),
+          _linea(c, '“¿De qué color es?”', ' dice el color de lo que apuntas.'),
+          _linea(c, '“¿Está prendida la luz?”', ' dice si hay luz.'),
+          _linea(c, '“Prende la linterna”', ' o “apaga la linterna”.'),
+          _linea(c, '“Abre la lupa”', ' amplía lo que ve la cámara (botón Lupa).'),
+          _linea(c, '“¿Qué hora es?”', ' también “¿qué día es hoy?” y “¿cuánta batería queda?”.'),
+          _linea(c, '“Recuérdame tomar esto a las 8”', ' con la caja del remedio frente a la cámara.'),
+          _linea(c, '“¿Qué remedio es este?”', ' y “¿qué remedios tengo?”.'),
+          _linea(c, '“Descríbeme con detalle”', ' describe la escena con IA (se activa en Ajustes).'),
+          _linea(c, '“Auxilio”', ' avisa a tu contacto de emergencia (botón SOS). Di “cancelar” si fue sin querer.'),
           _linea(c, '“Guía mi camino”', ' activa el modo guía con avisos de obstáculos.'),
           _linea(c, '“Para”', ' termina la guía.'),
-          _linea(c, '“Repite”', ' vuelve a decir el último mensaje.'),
+          _linea(c, '“Repite”', ' vuelve a decir el último mensaje (o toca el último mensaje).'),
           const SizedBox(height: 12),
           BotonPrimario(
             texto: 'Entendido',
@@ -474,6 +489,57 @@ class _ContenidoAjustes extends StatelessWidget {
 
           // Qué cámara usar: teléfono o Lumina Cam
           _TarjetaCamara(asistente: asistente),
+          const SizedBox(height: 16),
+
+          // Remedios
+          const _TarjetaRemedios(),
+          const SizedBox(height: 16),
+
+          // Descripción con IA
+          _TarjetaAjuste(
+            icono: Icons.auto_awesome,
+            titulo: 'Descripción con IA',
+            descripcion: 'Con “descríbeme con detalle”, describe la escena '
+                'de forma más completa.',
+            nota: 'Envía la foto por internet a Supabase y a Anthropic (Claude) '
+                'para analizarla. No se guarda en la aplicación. Necesita '
+                'internet y haber iniciado sesión.',
+            interruptor: ValueListenableBuilder<bool>(
+              valueListenable: usarDescripcionIa,
+              builder: (context, activo, _) {
+                return LuminaToggle(
+                  activo: activo,
+                  etiqueta: 'Usar descripción con IA',
+                  onCambio: () => usarDescripcionIa.value = !activo,
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Contacto de emergencia (SOS y caídas)
+          const _TarjetaEmergencia(),
+          const SizedBox(height: 16),
+
+          // Detección de caídas
+          _TarjetaAjuste(
+            icono: Icons.personal_injury,
+            titulo: 'Detectar caídas',
+            descripcion: 'Si te caes, pregunta si estás bien y, si no '
+                'respondes, avisa a tu contacto.',
+            nota: 'Funciona con la aplicación abierta. Si el teléfono se cae '
+                'solo, también puede preguntar: responde “estoy bien”.',
+            interruptor: ValueListenableBuilder<bool>(
+              valueListenable: detectarCaidas,
+              builder: (context, activo, _) {
+                return LuminaToggle(
+                  activo: activo,
+                  etiqueta: 'Detectar caídas',
+                  onCambio: () => detectarCaidas.value = !activo,
+                );
+              },
+            ),
+          ),
           const SizedBox(height: 16),
 
           // Vibración al buscar
@@ -971,6 +1037,377 @@ class _TarjetaCamaraState extends State<_TarjetaCamara> {
           ),
         );
       },
+    );
+  }
+}
+
+
+/// Contacto de emergencia: a quién avisar con "auxilio", el botón SOS o una caída.
+class _TarjetaEmergencia extends StatefulWidget {
+  const _TarjetaEmergencia();
+
+  @override
+  State<_TarjetaEmergencia> createState() => _TarjetaEmergenciaState();
+}
+
+class _TarjetaEmergenciaState extends State<_TarjetaEmergencia> {
+  final TextEditingController _nombre =
+      TextEditingController(text: nombreContactoEmergencia.value);
+  final TextEditingController _telefono =
+      TextEditingController(text: telefonoContactoEmergencia.value);
+  String? _errorTelefono;
+  String? _resultado;
+  bool _exito = false;
+  bool _guardando = false;
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    _telefono.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    final numero = normalizarTelefono(_telefono.text);
+    if (numero == null) {
+      setState(() {
+        _errorTelefono = 'Revisa el número. Por ejemplo: 9 1234 5678';
+        _resultado = null;
+      });
+      return;
+    }
+    setState(() {
+      _errorTelefono = null;
+      _guardando = true;
+    });
+    nombreContactoEmergencia.value = _nombre.text.trim();
+    telefonoContactoEmergencia.value = numero;
+    _telefono.text = numero;
+
+    // Los permisos se piden ahora, con calma, y no en plena emergencia
+    final faltan = await ServiciosTelefonoAndroid.pedirPermisos();
+    if (!mounted) return;
+    setState(() {
+      _guardando = false;
+      _exito = faltan.isEmpty;
+      _resultado = faltan.isEmpty
+          ? 'Guardado. En una emergencia enviaré un mensaje con tu ubicación '
+              'y llamaré a este número.'
+          : 'Guardado, pero sin permiso de ${faltan.join(' ni ')}. En una '
+              'emergencia tendrás que tocar Enviar o Llamar tú.';
+    });
+  }
+
+  void _borrar() {
+    nombreContactoEmergencia.value = '';
+    telefonoContactoEmergencia.value = '';
+    _nombre.clear();
+    _telefono.clear();
+    setState(() {
+      _resultado = 'Contacto borrado.';
+      _exito = false;
+      _errorTelefono = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LuminaColors.of(context);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: c.surfaceMuted,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const _IconoCaja(Icons.sos),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Contacto de emergencia',
+                      style: estiloTexto(20, FontWeight.w800, c.ink),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'A quién aviso si dices “auxilio”, tocas SOS o te caes.',
+                      style: estiloTexto(16, FontWeight.w400, c.inkMuted,
+                          altura: 1.3),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          CampoLumina(
+            etiqueta: 'Nombre',
+            controlador: _nombre,
+            pista: 'Por ejemplo: María',
+            capitalizacion: TextCapitalization.words,
+            accionTeclado: TextInputAction.next,
+          ),
+          const SizedBox(height: 12),
+          CampoLumina(
+            etiqueta: 'Teléfono',
+            controlador: _telefono,
+            pista: '9 1234 5678',
+            teclado: TextInputType.phone,
+            accionTeclado: TextInputAction.done,
+            error: _errorTelefono,
+          ),
+          const SizedBox(height: 12),
+          BotonPrimario(
+            texto: _guardando ? 'Guardando…' : 'Guardar contacto',
+            altura: 56,
+            tamanoTexto: 18,
+            onPressed: _guardando ? () {} : _guardar,
+          ),
+          if (telefonoContactoEmergencia.value.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Center(child: EnlaceLumina(texto: 'Borrar contacto', onPressed: _borrar)),
+          ],
+          if (_resultado != null) ...[
+            const SizedBox(height: 12),
+            MensajeFormulario(texto: _resultado!, exito: _exito),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+
+/// Recordatorios de remedios: lista, borrar y agregar a mano.
+class _TarjetaRemedios extends StatefulWidget {
+  const _TarjetaRemedios();
+
+  @override
+  State<_TarjetaRemedios> createState() => _TarjetaRemediosState();
+}
+
+class _TarjetaRemediosState extends State<_TarjetaRemedios> {
+  final TextEditingController _nombre = TextEditingController();
+  final List<HoraToma> _horas = [];
+  String? _error;
+  bool? _exacto;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_revisarExacto());
+  }
+
+  Future<void> _revisarExacto() async {
+    final exacto = await RecordatoriosService.horarioExacto();
+    if (mounted) setState(() => _exacto = exacto);
+  }
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    super.dispose();
+  }
+
+  Future<void> _agregarHora() async {
+    final elegida = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 8, minute: 0),
+      helpText: '¿A qué hora lo tomas?',
+      cancelText: 'Cancelar',
+      confirmText: 'Listo',
+    );
+    if (elegida == null) return;
+    final h = HoraToma(elegida.hour, elegida.minute);
+    if (_horas.contains(h)) return;
+    setState(() => _horas
+      ..add(h)
+      ..sort());
+  }
+
+  Future<void> _guardar() async {
+    final nombre = _nombre.text.trim();
+    if (nombre.isEmpty || _horas.isEmpty) {
+      setState(() => _error = nombre.isEmpty
+          ? 'Escribe el nombre del remedio.'
+          : 'Agrega al menos una hora.');
+      return;
+    }
+    final primero = medicamentos.value.isEmpty;
+    await RecordatoriosService.agregar(nombre, List.of(_horas));
+    if (primero) await RecordatoriosService.pedirPermiso();
+    if (!mounted) return;
+    setState(() {
+      _error = null;
+      _nombre.clear();
+      _horas.clear();
+    });
+  }
+
+  Widget _filaRemedio(LuminaColors c, Medicamento m) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: c.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(m.nombre, style: estiloTexto(18, FontWeight.w800, c.ink)),
+                  const SizedBox(height: 2),
+                  Text(
+                    _mayuscula(describirHoras(m.horas)),
+                    style: estiloTexto(16, FontWeight.w500, c.inkMuted,
+                        altura: 1.3),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            iconSize: 28,
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            tooltip: 'Borrar ${m.nombre}',
+            icon: Icon(Icons.delete_outline, color: c.inkMuted),
+            onPressed: () => RecordatoriosService.borrar(m.id),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _mayuscula(String s) =>
+      s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LuminaColors.of(context);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: c.surfaceMuted,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: c.border),
+      ),
+      child: ValueListenableBuilder<List<Medicamento>>(
+        valueListenable: medicamentos,
+        builder: (context, lista, _) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const _IconoCaja(Icons.medication),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Remedios',
+                          style: estiloTexto(20, FontWeight.w800, c.ink),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Te aviso a la hora de cada uno, todos los días.',
+                          style: estiloTexto(16, FontWeight.w400, c.inkMuted,
+                              altura: 1.3),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              if (lista.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'Todavía no hay remedios. También puedes mostrar la caja '
+                    'y decir: “recuérdame tomar esto a las 8”.',
+                    style: estiloTexto(16, FontWeight.w500, c.inkMuted,
+                        altura: 1.4),
+                  ),
+                )
+              else
+                for (final m in lista) _filaRemedio(c, m),
+              const SizedBox(height: 8),
+              CampoLumina(
+                etiqueta: 'Agregar remedio',
+                controlador: _nombre,
+                pista: 'Por ejemplo: Paracetamol 500 mg',
+                capitalizacion: TextCapitalization.words,
+                accionTeclado: TextInputAction.done,
+                error: _error,
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final h in _horas)
+                    InputChip(
+                      label: Text(h.toString(),
+                          style: estiloTexto(16, FontWeight.w700, c.ink)),
+                      onDeleted: () => setState(() => _horas.remove(h)),
+                      deleteButtonTooltipMessage: 'Quitar ${h.hablada}',
+                    ),
+                  ActionChip(
+                    avatar: Icon(Icons.add_alarm, color: c.brand),
+                    label: Text('Agregar hora',
+                        style: estiloTexto(16, FontWeight.w700, c.brand)),
+                    onPressed: _agregarHora,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              BotonPrimario(
+                texto: 'Guardar remedio',
+                altura: 56,
+                tamanoTexto: 18,
+                onPressed: _guardar,
+              ),
+              if (_exacto == false && lista.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'Android puede atrasar los avisos unos minutos. Para que '
+                  'suenen a la hora exacta, dale el permiso de alarmas.',
+                  style: estiloTexto(16, FontWeight.w600, c.inkMuted,
+                      altura: 1.4),
+                ),
+                const SizedBox(height: 8),
+                Center(
+                  child: EnlaceLumina(
+                    texto: 'Permitir hora exacta',
+                    onPressed: () async {
+                      await RecordatoriosService.pedirHorarioExacto();
+                      await _revisarExacto();
+                    },
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
     );
   }
 }

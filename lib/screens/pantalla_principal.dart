@@ -5,10 +5,12 @@ import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter/material.dart';
 
 import '../logica/asistente.dart';
+import '../logica/emergencia.dart';
 import '../services/fuente_imagen_esp32.dart';
 import '../theme/lumina_tema.dart';
 import '../widgets/hojas.dart';
 import '../widgets/lumina_widgets.dart';
+import 'pantalla_lupa.dart';
 
 class PantallaPrincipal extends StatefulWidget {
   const PantallaPrincipal({super.key});
@@ -31,8 +33,20 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
   @override
   void initState() {
     super.initState();
+    _asistente.alPedirLupa = _abrirLupa;
     unawaited(_asistente.iniciar());
   }
+
+  void _abrirLupa() {
+    if (!mounted) return;
+    unawaited(Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PantallaLupa(asistente: _asistente),
+      ),
+    ));
+  }
+
+  void _pedirAyuda() => _asistente.pedirAyuda();
 
   void _mostrarAnuncio(String texto) {
     _temporizadorAnuncio?.cancel();
@@ -103,9 +117,9 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
       case EstadoAsistente.sinCamara:
         return (
           titulo: 'Sin cámara',
-          pista: 'Revisa el permiso de la cámara',
+          pista: 'Revisa el permiso de la cámara. Igual puedes hablarme',
           icono: Icons.videocam_off,
-          etiquetaBoton: 'La cámara no está disponible',
+          etiquetaBoton: 'La cámara no está disponible. Toca para hablar igual',
         );
       case EstadoAsistente.atento:
         return (
@@ -198,6 +212,15 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
               bottom: 112,
               child: Center(child: _mensajeFlotante(c)),
             ),
+          // Emergencia: tapa todo para que "Cancelar" sea imposible de no ver
+          Positioned.fill(
+            child: ListenableBuilder(
+              listenable: _asistente.emergencia,
+              builder: (context, _) => _asistente.emergencia.activa
+                  ? _pantallaEmergencia(_asistente.emergencia)
+                  : const SizedBox.shrink(),
+            ),
+          ),
         ],
       ),
     );
@@ -269,11 +292,16 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
             child: Icon(Icons.hearing, size: 24, color: c.onBrand),
           ),
           const SizedBox(width: 10),
-          Text(
-            'Lumina',
-            style: estiloTexto(20, FontWeight.w800, c.ink, espaciado: -0.3),
+          Flexible(
+            child: Text(
+              'Lumina',
+              overflow: TextOverflow.ellipsis,
+              style: estiloTexto(20, FontWeight.w800, c.ink, espaciado: -0.3),
+            ),
           ),
           const Spacer(),
+          _botonSos(),
+          const SizedBox(width: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
@@ -547,7 +575,21 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
     );
   }
 
+  /// Tocar el último mensaje lo repite (antes era un botón de la barra).
   Widget _tarjetaUltimoMensaje(LuminaColors c) {
+    return Semantics(
+      button: true,
+      label: 'Último mensaje: ${_asistente.ultimoMensaje}. Toca para repetirlo',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _repetir,
+        child: _contenidoUltimoMensaje(c),
+      ),
+    );
+  }
+
+  Widget _contenidoUltimoMensaje(LuminaColors c) {
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 16),
@@ -573,6 +615,13 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                   c.brandStrong,
                   espaciado: 0.7,
                 ),
+              ),
+              const Spacer(),
+              Icon(Icons.replay, size: 20, color: c.brandStrong),
+              const SizedBox(width: 4),
+              Text(
+                'Repetir',
+                style: estiloTexto(14, FontWeight.w700, c.brandStrong),
               ),
             ],
           ),
@@ -621,9 +670,9 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
           const SizedBox(width: 8),
           Expanded(
             child: BotonAccion(
-              icono: Icons.repeat,
-              etiqueta: 'Repetir',
-              onTap: _repetir,
+              icono: Icons.search,
+              etiqueta: 'Lupa',
+              onTap: _abrirLupa,
             ),
           ),
           const SizedBox(width: 8),
@@ -643,6 +692,137 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Emergencia
+  // ------------------------------------------------------------------
+
+  static const Color _rojoSos = Color(0xFFC62828);
+
+  Widget _botonSos() {
+    return Semantics(
+      button: true,
+      label: 'Pedir ayuda. Avisa a tu contacto de emergencia',
+      excludeSemantics: true,
+      child: Material(
+        color: _rojoSos,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: _pedirAyuda,
+          // Solo el ícono (ya dice "SOS"): el encabezado es angosto en
+          // teléfonos chicos
+          child: const SizedBox(
+            width: 56,
+            height: 48,
+            child: Icon(Icons.sos, size: 30, color: Colors.white),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Cuenta regresiva a pantalla completa, con un botón "Cancelar" enorme.
+  Widget _pantallaEmergencia(Emergencia e) {
+    final contando = e.estado == EstadoEmergencia.cuentaRegresiva;
+    final caida = e.motivo == 'posible caída';
+    final titulo = !contando
+        ? 'Avisando a ${e.nombreContacto}…'
+        : caida
+            ? '¿Estás bien?'
+            : 'Pidiendo ayuda';
+    final detalle = !contando
+        ? 'Enviando tu ubicación y llamando.'
+        : 'Aviso a ${e.nombreContacto} en ${e.segundosRestantes} segundos.';
+
+    return Material(
+      color: _rojoSos,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Spacer(),
+              const Icon(Icons.sos, size: 72, color: Colors.white),
+              const SizedBox(height: 16),
+              Semantics(
+                header: true,
+                child: Text(
+                  titulo,
+                  textAlign: TextAlign.center,
+                  style: estiloTexto(34, FontWeight.w900, Colors.white),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  detalle,
+                  textAlign: TextAlign.center,
+                  style: estiloTexto(22, FontWeight.w700, Colors.white,
+                      altura: 1.4),
+                ),
+              ),
+              if (contando) ...[
+                const SizedBox(height: 24),
+                ExcludeSemantics(
+                  child: Text(
+                    '${e.segundosRestantes}',
+                    textAlign: TextAlign.center,
+                    style: estiloTexto(96, FontWeight.w900, Colors.white),
+                  ),
+                ),
+              ],
+              const Spacer(),
+              if (contando) ...[
+                SizedBox(
+                  height: 120,
+                  child: Semantics(
+                    button: true,
+                    label: caida ? 'Estoy bien. Cancelar aviso' : 'Cancelar aviso',
+                    excludeSemantics: true,
+                    child: Material(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(28),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(28),
+                        onTap: e.cancelar,
+                        child: Center(
+                          child: Text(
+                            caida ? 'Estoy bien' : 'Cancelar',
+                            style: estiloTexto(34, FontWeight.w900, _rojoSos),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  height: 64,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white, width: 2),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                    ),
+                    onPressed: e.avisarYa,
+                    child: Text(
+                      'Avisar ahora',
+                      style: estiloTexto(22, FontWeight.w800, Colors.white),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

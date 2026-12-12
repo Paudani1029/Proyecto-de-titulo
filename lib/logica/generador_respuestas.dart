@@ -298,7 +298,14 @@ List<Alerta> evaluarRiesgos(
 const String textoAyudaVoz =
     'Toca el círculo y dime: qué tengo enfrente. O: dónde está la botella. '
     'O: lee esto, para leer un texto. O: cuándo vence, o cuánto cuesta. '
+    'O: qué billete es. O: de qué color es. O: está prendida la luz. '
+    'O: prende la linterna, o abre la lupa. '
+    'O: qué hora es, qué día es hoy, o cuánta batería queda. '
+    'Para tus remedios: recuérdame tomar esto a las 8, qué remedio es este, '
+    'o qué remedios tengo. '
+    'Para una descripción más completa, di: descríbeme con detalle. '
     'O: guía mi camino. '
+    'Si necesitas ayuda urgente, di: auxilio. '
     'Para terminar, di: para.';
 
 const String textoActivarGuia =

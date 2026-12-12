@@ -11,6 +11,20 @@ enum TipoComando {
   repetir,
   ayuda,
   irADestino,
+  color,
+  luz,
+  linterna,
+  lupa,
+  hora,
+  fecha,
+  bateria,
+  emergencia,
+  cancelar,
+  recordarMedicamento,
+  cualMedicamento,
+  listarMedicamentos,
+  borrarMedicamento,
+  describirIa,
   desconocido,
 }
 
@@ -20,6 +34,8 @@ class Comando {
     this.clase,
     this.objetoPedido,
     this.queLeer = QueLeer.todo,
+    this.encender = true,
+    this.texto = '',
   });
 
   final TipoComando tipo;
@@ -32,7 +48,19 @@ class Comando {
 
   /// Para leerTexto: todo el texto, o solo el vencimiento o el precio.
   final QueLeer queLeer;
+
+  /// Para linterna: true = prender, false = apagar.
+  final bool encender;
+
+  /// La frase normalizada, para los comandos que necesitan más detalle
+  /// (las horas de un recordatorio, qué remedio borrar).
+  final String texto;
 }
+
+const List<String> _palabrasRemedio = [
+  'remedio', 'remedios', 'medicamento', 'medicamentos', 'pastilla',
+  'pastillas', 'medicina', 'medicinas', 'capsula', 'capsulas',
+];
 
 /// Pasa a minúsculas, quita tildes y signos: "¿Dónde está?" -> "donde esta".
 String normalizar(String texto) {
@@ -101,12 +129,74 @@ Comando interpretarComando(String frase) {
   bool contiene(String trozo) => t.contains(trozo);
   bool tiene(List<String> claves) => palabras.any((p) => claves.contains(p));
 
+  // 0) Emergencias, antes que todo. Primero "cancelar" / "estoy bien",
+  // porque "cancela la emergencia" también dice "emergencia".
+  // ¡Ojo! "No estoy bien" es lo contrario de "estoy bien".
+  if (contiene('no estoy bien') || contiene('no me siento bien')) {
+    return const Comando(TipoComando.emergencia);
+  }
+  final hablaDeRemedio = tiene(_palabrasRemedio) ||
+      tiene(['recordatorio', 'recordatorios']);
+  // "Cancela el recordatorio del paracetamol" no es cancelar una emergencia
+  if (hablaDeRemedio &&
+      tiene(['borra', 'borrar', 'borres', 'elimina', 'eliminar', 'quita',
+          'quitar', 'cancela', 'cancelar', 'saca'])) {
+    return Comando(TipoComando.borrarMedicamento, texto: t);
+  }
+  if (tiene(['cancela', 'cancelar', 'cancelalo', 'cancelala']) ||
+      contiene('estoy bien') ||
+      contiene('falsa alarma')) {
+    return const Comando(TipoComando.cancelar);
+  }
+  if (tiene(['auxilio', 'socorro', 'emergencia']) ||
+      contiene('me cai') ||
+      contiene('me caigo') ||
+      contiene('pide ayuda') ||
+      contiene('pedir ayuda') ||
+      contiene('necesito ayuda urgente') ||
+      contiene('llama a mi contacto')) {
+    return const Comando(TipoComando.emergencia);
+  }
+
+  // 0.5) Remedios ("¿dónde están mis pastillas?" es buscar, no listar)
+  if (!_patronDonde.hasMatch(t) && (contiene('mis remedios') ||
+      contiene('mis medicamentos') ||
+      contiene('mis pastillas') ||
+      contiene('mis recordatorios') ||
+      contiene('cuando tomo') ||
+      contiene('a que hora tomo') ||
+      (hablaDeRemedio && tiene(['tengo', 'tomo']) && tiene(['que', 'cuales'])))) {
+    return const Comando(TipoComando.listarMedicamentos);
+  }
+  if (tiene(['recuerdame', 'recordar', 'recordarme', 'avisame', 'anota',
+          'agrega', 'agregar', 'programa']) &&
+      (hablaDeRemedio || tiene(['tomar', 'tome', 'tomarme', 'esto', 'este']))) {
+    return Comando(TipoComando.recordarMedicamento, texto: t);
+  }
+  if (tiene(_palabrasRemedio) &&
+      tiene(['que', 'cual', 'reconoce', 'identifica']) &&
+      !_patronDonde.hasMatch(t)) {
+    return const Comando(TipoComando.cualMedicamento);
+  }
+
   // 1) Detener la guía ("para", "silencio", "detente")
   if (tiene(['detente', 'detener', 'silencio', 'basta', 'callate', 'parar', 'termina']) ||
       t == 'para' ||
       t.startsWith('para de ') ||
       contiene('deja de')) {
     return const Comando(TipoComando.detenerGuia);
+  }
+
+  // 1.2) Linterna (antes de "luz": "prende la linterna" no pregunta por la luz)
+  final pideBuscar = _patronDonde.hasMatch(t); // "¿dónde está la linterna?"
+  if (!pideBuscar && tiene(['linterna', 'flash'])) {
+    final apagar = tiene(['apaga', 'apagar', 'apagala', 'apagalo', 'quita', 'saca']);
+    return Comando(TipoComando.linterna, encender: !apagar);
+  }
+
+  // 1.4) Billetes (antes del precio: "cuánta plata es")
+  if (!pideBuscar && tiene(['billete', 'billetes', 'plata', 'dinero'])) {
+    return const Comando(TipoComando.leerTexto, queLeer: QueLeer.billete);
   }
 
   // 1.5) Un dato puntual de un texto (antes de "dónde": "dónde está el precio")
@@ -138,6 +228,40 @@ Comando interpretarComando(String frase) {
       clase: _buscarClase(todas),
       objetoPedido: tokens.join(' '),
     );
+  }
+
+  // 2.2) Hora, fecha y batería (antes de "qué hay")
+  if (contiene('que hora') || contiene('hora es') || contiene('dime la hora')) {
+    return const Comando(TipoComando.hora);
+  }
+  if (contiene('que dia') ||
+      contiene('que fecha') ||
+      contiene('fecha de hoy') ||
+      contiene('dia es hoy') ||
+      contiene('dime la fecha')) {
+    return const Comando(TipoComando.fecha);
+  }
+  if (tiene(['bateria', 'pila'])) return const Comando(TipoComando.bateria);
+
+  // 2.3) Color y luz (antes de "qué hay": "qué color hay", "hay luz")
+  if (tiene(['color', 'colores'])) return const Comando(TipoComando.color);
+  if (tiene(['luz', 'luces', 'oscuro', 'oscura', 'iluminado', 'iluminada'])) {
+    return const Comando(TipoComando.luz);
+  }
+
+  // 2.4) Lupa
+  if (tiene(['lupa', 'agranda', 'agrandar', 'amplia', 'ampliar', 'zoom'])) {
+    return const Comando(TipoComando.lupa);
+  }
+
+  // 2.45) Descripción detallada con IA (antes de "qué hay": "qué hay, con detalle")
+  if (tiene(['detalle', 'detalles', 'detallado', 'detallada',
+          'detalladamente']) ||
+      contiene('describe todo') ||
+      contiene('describeme todo') ||
+      contiene('inteligencia artificial') ||
+      contiene('con ia')) {
+    return const Comando(TipoComando.describirIa);
   }
 
   // 2.5) "Lee esto", "¿qué dice aquí?" (antes de "qué hay": "qué hay escrito")

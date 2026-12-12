@@ -10,6 +10,12 @@ enum QueLeer {
 
   /// "¿Cuánto cuesta?": solo el precio.
   precio,
+
+  /// "¿Qué billete es?": el valor de un billete chileno.
+  billete,
+
+  /// "¿Qué remedio es?" / "Recuérdame tomar esto": el nombre en la caja.
+  medicamento,
 }
 
 // ===========================================================================

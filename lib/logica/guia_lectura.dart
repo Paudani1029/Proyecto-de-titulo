@@ -1,3 +1,4 @@
+import 'billetes.dart';
 import 'datos_en_texto.dart';
 import 'lector_textos.dart';
 
@@ -23,11 +24,19 @@ class PasoLectura {
 ///
 /// No toca la cámara ni la voz (igual que GuiaBusqueda): se puede probar sin teléfono.
 class GuiaLectura {
-  GuiaLectura({this.que = QueLeer.todo, required DateTime inicio})
-      : _inicio = inicio,
+  GuiaLectura({
+    this.que = QueLeer.todo,
+    required DateTime inicio,
+    this.buscarDato,
+  })  : _inicio = inicio,
         _ultimoHablado = inicio;
 
   final QueLeer que;
+
+  /// Para [QueLeer.medicamento]: quién decide qué responder al ver la caja
+  /// (identificar el remedio o guardar un recordatorio). Devuelve el mensaje
+  /// a decir, o null para seguir mirando.
+  final String? Function(List<BloqueTexto>)? buscarDato;
 
   // --- Ajustes (calibrar con pruebas reales) ---
 
@@ -53,6 +62,7 @@ class GuiaLectura {
   String? _ultimaInstruccion;
   int _bienSeguidas = 0;
   int _pista = 0;
+  final ReconocedorBillete _billete = ReconocedorBillete();
 
   String get mensajeInicial => switch (que) {
         QueLeer.todo =>
@@ -60,6 +70,19 @@ class GuiaLectura {
         QueLeer.vencimiento => 'Busco la fecha de vencimiento. Apunta el '
             'teléfono al envase y gíralo despacio.',
         QueLeer.precio => 'Busco el precio. Apunta el teléfono a la etiqueta.',
+        QueLeer.billete => 'Pon el billete frente a la cámara, a unos 20 '
+            'centímetros, con buena luz.',
+        QueLeer.medicamento => 'Muestra la caja del remedio a la cámara, con '
+            'el nombre hacia el teléfono, a unos 20 centímetros.',
+      };
+
+  /// Cómo se nombra lo que se busca ("el precio"), para los mensajes.
+  String get _dato => switch (que) {
+        QueLeer.vencimiento => 'la fecha de vencimiento',
+        QueLeer.precio => 'el precio',
+        QueLeer.billete => 'el billete',
+        QueLeer.medicamento => 'el nombre del remedio',
+        QueLeer.todo => 'el texto',
       };
 
   PasoLectura procesar(List<BloqueTexto> bloques, DateTime ahora) {
@@ -99,19 +122,26 @@ class GuiaLectura {
   }
 
   PasoLectura _buscarDato(List<BloqueTexto> utiles, DateTime ahora) {
-    final respuesta = que == QueLeer.vencimiento
-        ? responderVencimiento(utiles, ahora)
-        : responderPrecio(utiles);
+    final respuesta = switch (que) {
+      QueLeer.vencimiento => responderVencimiento(utiles, ahora),
+      QueLeer.billete => _billete.procesar(utiles),
+      QueLeer.medicamento => buscarDato?.call(utiles),
+      _ => responderPrecio(utiles),
+    };
     if (respuesta != null) {
       return PasoLectura(mensaje: respuesta, terminada: true, exito: true);
     }
 
     if (ahora.difference(_inicio) >= tiempoBuscandoDato) {
-      final dato =
-          que == QueLeer.vencimiento ? 'la fecha de vencimiento' : 'el precio';
       return PasoLectura(
-        mensaje: 'No encontré $dato. Si quieres, di: lee esto, '
-            'y te leo todo el texto.',
+        mensaje: switch (que) {
+          QueLeer.billete => 'No reconocí el billete. Prueba con más luz, '
+              'con el billete estirado y por el otro lado.',
+          QueLeer.medicamento => 'No logré leer el nombre del remedio. '
+              'Prueba con más luz y mostrando el lado con la letra más grande.',
+          _ => 'No encontré $_dato. Si quieres, di: lee esto, '
+              'y te leo todo el texto.',
+        },
         terminada: true,
       );
     }
@@ -122,6 +152,12 @@ class GuiaLectura {
     final String pista;
     if (letraMasGrande(utiles) < letraPequena) {
       pista = 'Veo texto, pero la letra es pequeña. Acerca un poco el teléfono.';
+    } else if (que == QueLeer.medicamento) {
+      pista = 'Veo texto, pero todavía no distingo el nombre. Muestra el lado '
+          'de la caja con la letra más grande y mantenla quieta.';
+    } else if (que == QueLeer.billete) {
+      pista = 'Veo texto, pero todavía no reconozco el billete. '
+          'Estíralo y muéstralo entero, o dalo vuelta.';
     } else if (que == QueLeer.vencimiento) {
       pista = 'Veo texto, pero no la fecha. Gira el envase despacio: '
           'suele estar en la tapa, el fondo o un costado.';

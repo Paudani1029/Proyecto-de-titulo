@@ -88,4 +88,79 @@ void main() {
       });
     }
   });
+
+  group('Comandos nuevos', () {
+    final casos = <(String, TipoComando)>[
+      ('¿De qué color es esto?', TipoComando.color),
+      ('qué colores tiene', TipoComando.color),
+      ('¿Está prendida la luz?', TipoComando.luz),
+      ('¿hay luz?', TipoComando.luz),
+      ('¿está oscuro?', TipoComando.luz),
+      ('prende la linterna', TipoComando.linterna),
+      ('abre la lupa', TipoComando.lupa),
+      ('Lumina, ¿qué hora es?', TipoComando.hora),
+      ('¿qué día es hoy?', TipoComando.fecha),
+      ('¿cuánta batería me queda?', TipoComando.bateria),
+      ('¡Auxilio!', TipoComando.emergencia),
+      ('me caí', TipoComando.emergencia),
+      ('emergencia', TipoComando.emergencia),
+      ('pide ayuda', TipoComando.emergencia),
+      ('no estoy bien', TipoComando.emergencia),
+      ('cancelar', TipoComando.cancelar),
+      ('estoy bien', TipoComando.cancelar),
+      ('cancela la emergencia', TipoComando.cancelar),
+      ('falsa alarma', TipoComando.cancelar),
+      // Siguen funcionando como antes
+      ('ayuda', TipoComando.ayuda),
+      ('¿qué hay enfrente?', TipoComando.queHayEnfrente),
+      ('¿dónde está la linterna?', TipoComando.dondeEsta),
+    ];
+    for (final (frase, tipo) in casos) {
+      test('"$frase"', () => expect(interpretarComando(frase).tipo, tipo));
+    }
+
+    test('Apagar la linterna', () {
+      final c = interpretarComando('apaga la linterna');
+      expect(c.tipo, TipoComando.linterna);
+      expect(c.encender, isFalse);
+      expect(interpretarComando('prende la linterna').encender, isTrue);
+    });
+
+    test('Billetes', () {
+      for (final frase in ['¿qué billete es?', '¿cuánta plata es esto?',
+          'qué billete tengo']) {
+        final c = interpretarComando(frase);
+        expect(c.tipo, TipoComando.leerTexto, reason: frase);
+        expect(c.queLeer, QueLeer.billete, reason: frase);
+      }
+    });
+  });
+
+  group('Remedios y descripción con IA', () {
+    final casos = <(String, TipoComando)>[
+      ('Recuérdame tomar esto a las 8', TipoComando.recordarMedicamento),
+      ('agrega este remedio a las 9 de la noche', TipoComando.recordarMedicamento),
+      ('¿Qué remedio es este?', TipoComando.cualMedicamento),
+      ('¿cuál es esta pastilla?', TipoComando.cualMedicamento),
+      ('¿qué remedios tengo?', TipoComando.listarMedicamentos),
+      ('mis pastillas', TipoComando.listarMedicamentos),
+      ('¿a qué hora tomo el losartán?', TipoComando.listarMedicamentos),
+      ('borra el recordatorio del paracetamol', TipoComando.borrarMedicamento),
+      ('cancela el recordatorio del paracetamol', TipoComando.borrarMedicamento),
+      ('Descríbeme con detalle', TipoComando.describirIa),
+      ('¿qué hay enfrente? con detalle', TipoComando.describirIa),
+      ('describe todo', TipoComando.describirIa),
+      // Sin cambios
+      ('¿dónde están mis pastillas?', TipoComando.dondeEsta),
+      ('cancelar', TipoComando.cancelar),
+    ];
+    for (final (frase, tipo) in casos) {
+      test('"$frase"', () => expect(interpretarComando(frase).tipo, tipo));
+    }
+
+    test('El recordatorio guarda la frase para leer las horas', () {
+      expect(interpretarComando('Recuérdame tomar esto a las 8').texto,
+          'recuerdame tomar esto a las 8');
+    });
+  });
 }
