@@ -42,6 +42,9 @@ class GuiaLectura {
 
   /// Fotos seguidas bien encuadradas antes de leer (evita leer a medio mover).
   static const int fotosBienParaLeer = 2;
+
+  /// Fotos en que una fecha dudosa debe verse igual antes de decirla.
+  static const int fotosIgualesFecha = 2;
   static const Duration pausaEntreMensajes = Duration(milliseconds: 2500);
   static const Duration repetirInstruccion = Duration(seconds: 5);
   static const Duration repetirPista = Duration(seconds: 7);
@@ -63,6 +66,9 @@ class GuiaLectura {
   int _bienSeguidas = 0;
   int _pista = 0;
   final ReconocedorBillete _billete = ReconocedorBillete();
+
+  /// En cuántas fotos se vio cada fecha que no era segura.
+  final Map<String, int> _vencimientosVistos = {};
 
   String get mensajeInicial => switch (que) {
         QueLeer.todo =>
@@ -123,7 +129,7 @@ class GuiaLectura {
 
   PasoLectura _buscarDato(List<BloqueTexto> utiles, DateTime ahora) {
     final respuesta = switch (que) {
-      QueLeer.vencimiento => responderVencimiento(utiles, ahora),
+      QueLeer.vencimiento => _vencimiento(utiles, ahora),
       QueLeer.billete => _billete.procesar(utiles),
       QueLeer.medicamento => buscarDato?.call(utiles),
       _ => responderPrecio(utiles),
@@ -133,6 +139,8 @@ class GuiaLectura {
     }
 
     if (ahora.difference(_inicio) >= tiempoBuscandoDato) {
+      final fecha = _vencimientoSinConfirmar();
+      if (fecha != null) return fecha;
       return PasoLectura(
         mensaje: switch (que) {
           QueLeer.billete => 'No reconocí el billete. Prueba con más luz, '
@@ -168,8 +176,32 @@ class GuiaLectura {
     return _hablar(pista, ahora);
   }
 
+  /// Una fecha clara se dice de inmediato. Una dudosa (sin etiqueta, con letras
+  /// corregidas...) solo cuando se ve igual en [fotosIgualesFecha] fotos.
+  String? _vencimiento(List<BloqueTexto> utiles, DateTime ahora) {
+    final lectura = leerVencimiento(utiles, ahora);
+    if (lectura == null || lectura.segura) return lectura?.respuesta;
+    final veces = (_vencimientosVistos[lectura.respuesta] ?? 0) + 1;
+    _vencimientosVistos[lectura.respuesta] = veces;
+    return veces >= fotosIgualesFecha ? lectura.respuesta : null;
+  }
+
+  /// Al acabarse el tiempo, si se alcanzó a ver una sola fecha, se dice
+  /// avisando. Si se vieron varias distintas, no se adivina.
+  PasoLectura? _vencimientoSinConfirmar() {
+    if (_vencimientosVistos.length != 1) return null;
+    return PasoLectura(
+      mensaje: 'Solo alcancé a ver la fecha una vez, así que puede estar mal. '
+          '${_vencimientosVistos.keys.single}',
+      terminada: true,
+      exito: true,
+    );
+  }
+
   PasoLectura _sinTexto(DateTime ahora) {
     if (ahora.difference(_inicio) >= tiempoSinTexto) {
+      final fecha = _vencimientoSinConfirmar();
+      if (fecha != null) return fecha;
       return const PasoLectura(
         mensaje: 'No encontré texto. Prueba con más luz, con el texto a unos '
             '20 centímetros, y pídeme otra vez que lea.',
