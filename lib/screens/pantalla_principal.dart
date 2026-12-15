@@ -124,9 +124,13 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
       case EstadoAsistente.atento:
         return (
           titulo: 'Toca para hablar',
-          pista: 'Pregúntame: “¿Qué tengo enfrente?”',
+          pista: _asistente.respondeAlNombre
+              ? 'O di: “Lumina, ¿qué tengo enfrente?”'
+              : 'Pregúntame: “¿Qué tengo enfrente?”',
           icono: Icons.mic,
-          etiquetaBoton: 'Toca para hablar con Lumina',
+          etiquetaBoton: _asistente.respondeAlNombre
+              ? 'Toca para hablar con Lumina, o di su nombre'
+              : 'Toca para hablar con Lumina',
         );
       case EstadoAsistente.escuchando:
         return (

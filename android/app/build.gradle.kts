@@ -52,6 +52,8 @@ flutter {
 
 dependencies {
     implementation("androidx.concurrent:concurrent-futures:1.2.0")
+    // Oír "Lumina" sin internet (PalabraActivacion.kt)
+    implementation("com.alphacephei:vosk-android:0.3.75")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 

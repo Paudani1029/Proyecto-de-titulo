@@ -296,7 +296,7 @@ List<Alerta> evaluarRiesgos(
 }
 
 const String textoAyudaVoz =
-    'Toca el círculo y dime: qué tengo enfrente. O: dónde está la botella. '
+    'Di Lumina, o toca el círculo, y dime: qué tengo enfrente. O: dónde está la botella. '
     'O: lee esto, para leer un texto. O: cuándo vence, o cuánto cuesta. '
     'O: qué billete es. O: de qué color es. O: está prendida la luz. '
     'O: prende la linterna, o abre la lupa. '

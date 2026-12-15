@@ -114,6 +114,30 @@ String? _buscarClase(List<String> palabras) {
   return null;
 }
 
+/// true si el texto trae el nombre de la app. Sirve para no reaccionar cuando la
+/// que dice "Lumina" es la propia voz de la aplicación.
+bool nombraALumina(String texto) =>
+    RegExp(r'\bi?lumi(na)?\b').hasMatch(normalizar(texto));
+
+/// La orden dicha en la misma frase que el nombre ("Lumina, ¿qué hora es?"), o
+/// null si conviene abrir el micrófono y preguntar.
+///
+/// [oido] viene del reconocedor sin internet, que se equivoca más que el de
+/// Google: por eso no se aceptan órdenes a medias ni las que guardan o borran
+/// recordatorios de remedios.
+Comando? ordenDeCorrido(String oido) {
+  if (oido.trim().isEmpty) return null;
+  final c = interpretarComando(oido);
+  return switch (c.tipo) {
+    TipoComando.desconocido ||
+    TipoComando.recordarMedicamento ||
+    TipoComando.borrarMedicamento =>
+      null,
+    TipoComando.dondeEsta when c.clase == null => null,
+    _ => c,
+  };
+}
+
 final RegExp _patronDonde = RegExp(
   r'(?:^| )(?:donde (?:esta|estan|queda|quedan|hay)|buscame|busca|buscar|encuentrame|encuentra|encontrar|ubicame|ubica|ubicar|localiza|localizar)(?:\s+(.+))?$',
 );
@@ -265,7 +289,8 @@ Comando interpretarComando(String frase) {
   }
 
   // 2.5) "Lee esto", "¿qué dice aquí?" (antes de "qué hay": "qué hay escrito")
-  if (tiene(['lee', 'leeme', 'leer', 'leelo', 'leemelo', 'leela', 'leemela',
+  // "le esto": así oye "lee esto" el reconocedor sin internet
+  if (contiene('le esto') || tiene(['lee', 'leeme', 'leer', 'leelo', 'leemelo', 'leela', 'leemela',
           'lectura', 'escrito', 'escrita']) ||
       contiene('que dice') ||
       contiene('que pone') ||

@@ -3,6 +3,7 @@ import 'dart:io' show File;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState;
 
 import '../models/aviso_historial.dart';
 import '../models/deteccion.dart';
@@ -15,6 +16,7 @@ import '../services/fuente_imagen_esp32.dart';
 import '../services/fuente_imagen_telefono.dart';
 import '../services/lector_texto_service.dart';
 import '../services/muestreo_imagen.dart';
+import '../services/palabra_activacion_service.dart';
 import '../services/preferencias_camara.dart';
 import '../services/preferencias_emergencia.dart';
 import '../services/pulso_proximidad.dart';
@@ -61,8 +63,10 @@ class Asistente extends ChangeNotifier {
     LectorTexto? lector,
     ServiciosTelefono? telefono,
     DescripcionIa? ia,
+    PalabraActivacion? activacion,
   })  : _lector = lector ?? LectorTextoMlKit(),
         _ia = ia ?? DescripcionIaSupabase(),
+        _activacion = activacion ?? PalabraActivacionVosk(),
         _telefono = telefono ?? ServiciosTelefonoAndroid(),
         _fuente = fuente ?? FuenteImagenTelefono(),
         _fuenteFija = fuente != null,
@@ -80,6 +84,11 @@ class Asistente extends ChangeNotifier {
   final LectorTexto _lector;
   final ServiciosTelefono _telefono;
   final DescripcionIa _ia;
+
+  final PalabraActivacion _activacion; // oye "Lumina" o "Lumi"
+  bool _permisoMicrofono = false;
+  bool _enPantalla = true; // la app está a la vista
+  AppLifecycleListener? _cicloDeVida;
   bool _esperandoIa = false; // la descripción con IA tarda unos segundos
   Timer? _relojRemedios;
   final Set<String> _remediosAvisados = {};
@@ -129,6 +138,13 @@ class Asistente extends ChangeNotifier {
   String get ultimoMensaje => _ultimoMensaje;
   List<AvisoHistorial> get historial => List.unmodifiable(_historial);
 
+  /// true si el micrófono se abre diciendo "Lumina" o "Lumi".
+  bool get respondeAlNombre => activarConNombre.value && _permisoMicrofono;
+
+  String get _comoHablarme => respondeAlNombre
+      ? 'Di Lumina, o toca el círculo, para hablarme.'
+      : 'Toca el círculo para hablarme.';
+
   EstadoAsistente get estado {
     if (_errorCamara) return EstadoAsistente.sinCamara;
     if (!_camaraLista) return EstadoAsistente.conectando;
@@ -176,6 +192,10 @@ class Asistente extends ChangeNotifier {
     _activo = false;
     _lectura = null; // corta el ciclo de lectura
     detectarCaidas.removeListener(_configurarCaidas);
+    activarConNombre.removeListener(_alCambiarActivacion);
+    _cicloDeVida?.dispose();
+    _activacion.alOir = null;
+    unawaited(_activacion.detener());
     _relojRemedios?.cancel();
     _sensorCaidas.detener();
     emergencia.dispose();
@@ -202,6 +222,10 @@ class Asistente extends ChangeNotifier {
       (_) => _revisarRemedios(),
     );
 
+    // Antes que la cámara: Android muestra un permiso a la vez
+    await _prepararActivacion();
+    if (!_activo) return;
+
     if (!_fuenteFija && usarCamaraEsp32.value) {
       await usarCamara(esp32: true, alIniciar: true);
       return;
@@ -218,7 +242,7 @@ class Asistente extends ChangeNotifier {
       return;
     }
     _camaraLista = true;
-    _decir('Lumina lista. Toca el círculo para hablarme.');
+    _decir('Lumina lista. $_comoHablarme');
     _iniciarBucle();
   }
 
@@ -271,7 +295,7 @@ class Asistente extends ChangeNotifier {
     } else {
       mensaje = 'No pude abrir la cámara. Revisa el permiso de la aplicación.';
     }
-    if (alIniciar && ok) mensaje += ' Lumina lista. Toca el círculo para hablarme.';
+    if (alIniciar && ok) mensaje += ' Lumina lista. $_comoHablarme';
 
     _cambiandoCamara = false;
     _camaraLista = ok;
@@ -367,6 +391,68 @@ class Asistente extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------------
+  // Abrir el micrófono diciendo "Lumina" o "Lumi"
+  // ------------------------------------------------------------------
+
+  Future<void> _prepararActivacion() async {
+    _activacion.alOir = (orden) => unawaited(_alOirNombre(orden));
+    activarConNombre.addListener(_alCambiarActivacion);
+    // Con la app fuera de la vista no se escucha (privacidad y batería)
+    _cicloDeVida = AppLifecycleListener(
+      onStateChange: (estado) {
+        if (estado == AppLifecycleState.inactive) return; // un aviso encima
+        _enPantalla = estado == AppLifecycleState.resumed;
+        _actualizarActivacion();
+      },
+    );
+    if (activarConNombre.value) {
+      _permisoMicrofono = await _activacion.pedirPermiso();
+    }
+    _actualizarActivacion();
+  }
+
+  Future<void> _alCambiarActivacion() async {
+    if (activarConNombre.value && !_permisoMicrofono) {
+      _permisoMicrofono = await _activacion.pedirPermiso();
+      if (!_activo) return;
+      if (!_permisoMicrofono) {
+        _decir('No puedo usar el micrófono. Revisa el permiso de la aplicación.');
+      }
+    }
+    _actualizarActivacion();
+    _notificar();
+  }
+
+  /// Escucha el nombre solo cuando corresponde: nunca mientras el micrófono lo
+  /// usa el reconocedor de órdenes.
+  void _actualizarActivacion() {
+    final escuchar =
+        _activo && _enPantalla && !_escuchando && respondeAlNombre;
+    unawaited(escuchar ? _activacion.iniciar() : _activacion.detener());
+  }
+
+  Future<void> _alOirNombre(String oido) async {
+    if (!_activo || _escuchando) return;
+    final sonando = _voz.sonando;
+    final ocupada = _pensando || _esperandoIa;
+    // Puede ser su propia voz: "Lumina lista"
+    if (ocupada || nombraALumina(sonando)) {
+      _actualizarActivacion();
+      return;
+    }
+
+    // Si Lumina estaba hablando, lo oído trae mezclada su voz: mejor preguntar
+    final orden = sonando.isEmpty ? ordenDeCorrido(oido) : null;
+    if (orden == null) {
+      await tocarCirculo();
+      return;
+    }
+    debugPrint('Orden de corrido: "$oido"');
+    _actualizarActivacion();
+    await _ejecutar(orden);
+  }
+
+  // ------------------------------------------------------------------
   // Comandos de voz
   // ------------------------------------------------------------------
 
@@ -382,6 +468,7 @@ class Asistente extends ChangeNotifier {
     }
 
     if (!await _comandos.preparar()) {
+      _actualizarActivacion();
       _decir('No puedo usar el micrófono. Revisa el permiso de la aplicación.');
       return;
     }
@@ -392,9 +479,12 @@ class Asistente extends ChangeNotifier {
     _escuchando = true;
     _notificar();
 
-    final frase = await _comandos.escucharUnaVez();
+    await _activacion.detener(); // el micrófono es de uno a la vez
+    final frase = _cancelado ? null : await _comandos.escucharUnaVez();
 
     _escuchando = false;
+    _permisoMicrofono = true; // ya se pudo usar
+    _actualizarActivacion();
     if (_cancelado) {
       _cancelado = false;
       _notificar();
@@ -403,7 +493,9 @@ class Asistente extends ChangeNotifier {
     _notificar();
 
     if (frase == null) {
-      _decir('No te escuché. Toca el círculo y vuelve a intentarlo.');
+      _decir(respondeAlNombre
+          ? 'No te escuché. Di Lumina y vuelve a intentarlo.'
+          : 'No te escuché. Toca el círculo y vuelve a intentarlo.');
       return;
     }
     debugPrint('Comando oído: "$frase"');

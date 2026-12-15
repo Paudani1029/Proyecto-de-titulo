@@ -13,6 +13,7 @@ import 'services/preferencias_camara.dart';
 import 'services/preferencias_emergencia.dart';
 import 'services/descripcion_ia_service.dart';
 import 'services/recordatorios_service.dart';
+import 'services/palabra_activacion_service.dart';
 import 'services/preferencias_service.dart';
 import 'theme/lumina_tema.dart';
 
@@ -35,6 +36,9 @@ Future<void> main() async {
   // Remedios y sus notificaciones, y si la descripción con IA está activada.
   await RecordatoriosService.cargar();
   await PreferenciasIa.cargar();
+
+  // Si el micrófono se abre al decir "Lumina".
+  await PreferenciasActivacion.cargar();
 
   // Si ya había una sesión guardada, trae sus ajustes sin bloquear el inicio.
   unawaited(PreferenciasService.cargar());

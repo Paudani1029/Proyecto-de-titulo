@@ -9,6 +9,7 @@ import '../logica/medicamentos.dart';
 import '../services/cuenta_service.dart';
 import '../services/descripcion_ia_service.dart';
 import '../services/detector_onnx.dart';
+import '../services/palabra_activacion_service.dart';
 import '../services/preferencias_camara.dart';
 import '../services/preferencias_emergencia.dart';
 import '../services/pulso_proximidad.dart';
@@ -157,7 +158,7 @@ class _ContenidoAyuda extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Toca el círculo y di una de estas frases.',
+                      'Di “Lumina” o toca el círculo, y di una de estas frases.',
                       style: estiloTexto(18, FontWeight.w400, c.inkMuted),
                     ),
                   ],
@@ -493,6 +494,28 @@ class _ContenidoAjustes extends StatelessWidget {
 
           // Remedios
           const _TarjetaRemedios(),
+          const SizedBox(height: 16),
+
+          // Activar con el nombre
+          _TarjetaAjuste(
+            icono: Icons.record_voice_over,
+            titulo: 'Responder a “Lumina”',
+            descripcion: 'Di “Lumina” o “Lumi” para hablar sin tocar la '
+                'pantalla.',
+            nota: 'Escucha solo con la aplicación abierta. Reconoce el nombre '
+                'dentro del teléfono: ese audio no se guarda ni se envía. '
+                'Gasta algo más de batería.',
+            interruptor: ValueListenableBuilder<bool>(
+              valueListenable: activarConNombre,
+              builder: (context, activo, _) {
+                return LuminaToggle(
+                  activo: activo,
+                  etiqueta: 'Responder al nombre Lumina',
+                  onCambio: () => activarConNombre.value = !activo,
+                );
+              },
+            ),
+          ),
           const SizedBox(height: 16),
 
           // Descripción con IA

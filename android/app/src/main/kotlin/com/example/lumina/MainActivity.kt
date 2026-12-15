@@ -18,8 +18,19 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var activacion: PalabraActivacion? = null
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        activacion?.liberar()
+        activacion = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // Abrir el micrófono al decir "Lumina" o "Lumi".
+        activacion = PalabraActivacion(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
         // Temperatura del teléfono para el banco de pruebas (lib/services/banco_pruebas.dart).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lumina/termico")
