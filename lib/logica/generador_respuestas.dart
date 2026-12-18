@@ -1,5 +1,6 @@
 import '../models/catalogo_clases.dart';
 import '../models/deteccion.dart';
+import 'puertas_y_escaleras.dart';
 
 // ---------------------------------------------------------------------------
 // Umbrales. Son una APROXIMACIÓN: sin sensor de distancia, "cerca" se estima
@@ -72,14 +73,13 @@ const Set<String> _vehiculosYAnimales = {
 /// Obstáculos para el modo guía. Solo sirven nombres que el modelo activo de
 /// verdad entrega (ver clases_coco.dart y clases_obj365.dart).
 ///
-/// Las clases propias de Lumina (escaleras, puertas, soleras...) solo aparecen con
-/// el modelo entrenado en herramientas/entrenamiento/. Con los modelos públicos
-/// nunca llegan, así que tenerlas aquí no cambia nada hasta entonces.
+/// Las puertas y escaleras van aparte (ver puertas_y_escaleras.dart).
+///
+/// Las demás clases propias de Lumina (soleras, postes, hoyos...) solo aparecen con
+/// el modelo entrenado en herramientas/entrenamiento/. Hasta entonces nunca llegan.
 const Set<String> _obstaculosFijos = {
   // Propias de Lumina (modelo entrenado)
-  'stairs',
   'escalator',
-  'door',
   'curb',
   'pole',
   'bollard',
@@ -152,6 +152,13 @@ const Set<String> _obstaculosFijos = {
   'teddy bear',
 };
 
+/// Tamaño desde el que algo está muy cerca, cerca o lejos. Las puertas y escaleras
+/// tienen los suyos porque son mucho más grandes que el resto.
+double muyCercaDe(String clase) =>
+    cercaniaGrandes[clase]?.muyCerca ?? umbralMuyCerca;
+double cercaDe(String clase) => cercaniaGrandes[clase]?.cerca ?? umbralCerca;
+double lejosDe(String clase) => cercaniaGrandes[clase]?.lejos ?? umbralLejos;
+
 /// Dónde está algo respecto al usuario.
 String posicionTexto(double? centroX) {
   if (centroX == null) return '';
@@ -182,9 +189,9 @@ String describirEscena(List<Deteccion> detecciones) {
     // Zapatillas, cinturones... que lleva puestos alguien: solo meten ruido
     if (prendasYAccesorios.contains(d.clase)) continue;
     final base = nombreDeClase(d.clase)?.conIndefinido ?? d.clase;
-    final cerca = d.alto >= umbralMuyCerca ? ' muy cerca' : '';
-    final relCerca = d.alto >= umbralCerca ? ' cerca' : '';
-    final lejos = d.alto <= umbralLejos ? ' a lo lejos' : '';
+    final cerca = d.alto >= muyCercaDe(d.clase) ? ' muy cerca' : '';
+    final relCerca = d.alto >= cercaDe(d.clase) ? ' cerca' : '';
+    final lejos = d.alto <= lejosDe(d.clase) ? ' a lo lejos' : '';
     final pos = posicionTexto(d.centroX);
     frases.add((pos.isEmpty ? '$base$cerca' : '$base$cerca $pos') 
         + (relCerca.isNotEmpty ? relCerca : '') 
@@ -227,7 +234,7 @@ String responderBusqueda({
   final mejor = encontradas.first;
   final pos = posicionTexto(mejor.centroX);
   final lugar = pos.isEmpty ? 'delante de ti' : pos;
-  final cerca = mejor.alto >= umbralMuyCerca ? ' Está muy cerca.' : '';
+  final cerca = mejor.alto >= muyCercaDe(clase) ? ' Está muy cerca.' : '';
   final verbo = nombre.esPlural ? 'están' : 'está';
 
   if (encontradas.length > 1) {
@@ -252,7 +259,7 @@ class Alerta {
 /// Revisa las detecciones y devuelve los avisos de peligro.
 ///
 /// - Modo vigilancia (por defecto): solo vehículos, bicicletas y perros cerca.
-/// - Modo guía: además personas muy cerca y obstáculos fijos al frente.
+/// - Modo guía: además escaleras, puertas, personas muy cerca y obstáculos fijos.
 List<Alerta> evaluarRiesgos(
   List<Deteccion> detecciones, {
   required bool modoGuia,
@@ -283,6 +290,20 @@ List<Alerta> evaluarRiesgos(
         alertas.add(Alerta('person:$pos', 'Persona muy cerca, $pos.'));
       }
       // AGREGAR MÁS CICLOS IF PARA UMBRALES CERCA, LEJOS Y MUY LEJOS
+    } else if (modoGuia && d.clase == 'stairs') {
+      // No se sabe si sube o baja: por eso pide detenerse y comprobar
+      if (avisaEscalera(d)) {
+        alertas.add(Alerta(
+          'stairs',
+          'Cuidado, hay una escalera $pos. Puede subir o bajar: '
+              'detente y busca el primer peldaño con el bastón.',
+          urgente: true,
+        ));
+      }
+    } else if (modoGuia && d.clase == 'door') {
+      if (avisaPuerta(d)) {
+        alertas.add(Alerta('door:$pos', 'Hay una puerta $pos.'));
+      }
     } else if (modoGuia && _obstaculosFijos.contains(d.clase)) {
       if (enCentro && d.alto >= umbralObstaculoGuia) {
         alertas.add(Alerta('${d.clase}:$pos', 'Hay $sujeto $pos.'));
@@ -309,5 +330,6 @@ const String textoAyudaVoz =
     'Para terminar, di: para.';
 
 const String textoActivarGuia =
-    'Modo guía activado. Te avisaré si detecto obstáculos conocidos. '
+    'Modo guía activado. Te avisaré si detecto obstáculos, puertas o escaleras. '
+    'Puedo no ver algunas, sobre todo las escaleras que bajan. '
     'Soy un apoyo, no reemplazo tu bastón. Di: para, cuando quieras terminar.';

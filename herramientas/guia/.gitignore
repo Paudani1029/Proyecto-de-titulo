@@ -1,0 +1,10 @@
+# Fotos, características y pesos: pesan GB y las fotos no son nuestras
+dl/
+fotos/
+tren/
+*.npy
+*.npz
+*.pt
+*.onnx
+*.json
+*.log

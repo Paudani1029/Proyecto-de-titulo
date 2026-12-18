@@ -118,7 +118,8 @@ void main() {
     test('Oferta y precio normal: primero la oferta', () {
       expect(
         responderPrecio(texto([r'ANTES $2.990', r'AHORA $1.990'])),
-        'Precio oferta: 1990 pesos. Precio normal: 2990 pesos.',
+        'Precio oferta: 1990 pesos. Precio normal: 2990 pesos. '
+        'Ahorras 1000 pesos.',
       );
     });
 

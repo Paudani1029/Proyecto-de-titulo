@@ -92,6 +92,73 @@ void main() {
     });
   });
 
+  group('Lote, elaboración y vencimiento seguidos', () {
+    const dos = ['E -/4/2026', 'V -/9/2027'];
+
+    for (final lineas in [
+      ['L0353 0426 0927'], ['L 0353 0426 0927'], ['LOTE 353 0426 0927'],
+      ['L:0353 0426 0927'], ['L0353', '0426', '0927'], ['L0353 0426', '0927'],
+      ['L0353', '0426 0927'], ['0426 0927'], ['0426 0927 L0353'],
+      ['L0353 04/26 09/27'], ['04/26 09/27'], ['04-26 09-27'],
+      ['LO353 O426 O927'], ['L0353 E0426 V0927'], ['LECHE ENTERA', 'L0353 0426 0927'],
+      ['LOTE / ELAB / VENC', 'L0353 0426 0927'],
+    ]) {
+      test(lineas.join(' | '), () => expect(leer(lineas), dos));
+    }
+
+    test('Con día', () {
+      expect(leer(['L0353 120426 150927']), ['E 12/4/2026', 'V 15/9/2027']);
+    });
+
+    test('Dice las dos fechas', () {
+      expect(responderVencimiento(texto(['L0353 0426 0927']), hoy),
+          'Vence en septiembre de 2027. Elaborado en abril de 2026.');
+      expect(responderVencimiento(texto(['L0353 0424 0926']), hoy),
+          'Vence en septiembre de 2026. Ya venció. Elaborado en abril de 2024.');
+    });
+
+    test('Lote y una sola fecha: con cuidado', () {
+      expect(leer(['L0353 0927']), ['? -/9/2027']);
+      expect(leer(['L0353 0426']), isEmpty); // ya pasó: puede ser elaboración
+    });
+
+    test('Números que no calzan no son fechas', () {
+      for (final l in [
+        'L0353 0927 0426', 'L0353 1526 0927', 'TEL 0426 0927', '7802 0426 0927',
+        'L0353 0427 0927', 'COD 0426 0927 1234', 'L0353 4471 8820',
+      ]) {
+        expect(leer([l]).where((x) => x.startsWith('V')), isEmpty, reason: l);
+      }
+    });
+
+    test('Una fecha con etiqueta manda', () {
+      expect(
+          responderVencimiento(
+              texto(['L0353 0426 0927', 'VENC 12/03/2027']), hoy),
+          'Vence el 12 de marzo de 2027.');
+    });
+  });
+
+  group('mm/aa sin etiqueta', () {
+    test('Lo dice sin asegurarlo', () {
+      expect(leer(['09/27']), ['? -/9/2027']);
+      expect(leer(['09-27']), ['? -/9/2027']);
+      expect(responderVencimiento(texto(['Atún', '09/27']), hoy),
+          'La única fecha que veo es septiembre de 2027. '
+          'Probablemente es el vencimiento.');
+      expect(responderVencimiento(texto(['VENC 09/27']), hoy),
+          'Vence en septiembre de 2027.');
+    });
+
+    test('No cualquier par de números', () {
+      for (final l in [
+        '15/27', '09/45', '1/27', '09/27 G', '09/12', '0927', 'F-09/27',
+      ]) {
+        expect(leer([l]), isEmpty, reason: l);
+      }
+    });
+  });
+
   group('Errores del lector:', () {
     for (final linea in [
       'VENC 12/O3/2O27', 'VENC I2/03/27', 'VENC 1Z/03/27', 'VENC 12I03I27',
@@ -177,7 +244,7 @@ void main() {
       'MAYONESA 50', 'MAYO 20 G', 'LOTE 120327', 'L120327', 'TEL 22 345 6789',
       '7 802920 120327', '7802920120327', 'RUT 12.345.678-9',
       'CONT. NETO 500 G', '31/02/2027', 'VENC 31/02/2027', 'VENC 31/02/27',
-      'VENC 45/13/2027', '03/27', '12:03:27', '120327', '12 03 27',
+      'VENC 45/13/2027', '12:03:27', '120327', '12 03 27',
       'PORCION 1/2 TAZA 25 G', 'RES SEREMI 1234 12/03/2024', 'LEY 20.606',
       r'$1.990', 'Atención 24/7', 'VENC VER TAPA', 'ENERGIA 120 KCAL 12 30',
       'SET 24 PIEZAS', 'FONO 600 600 2027', 'VENC 14:35', 'VENC 2027',

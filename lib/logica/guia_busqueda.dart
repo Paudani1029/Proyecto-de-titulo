@@ -1,7 +1,7 @@
 import '../models/catalogo_clases.dart';
 import '../models/clases_coco.dart' show NombreClase;
 import '../models/deteccion.dart';
-import 'generador_respuestas.dart' show umbralCerca, umbralLejos, umbralMuyCerca;
+import 'generador_respuestas.dart' show cercaDe, lejosDe, muyCercaDe, umbralLejos, umbralMuyCerca;
 
 /// Lo que la guía quiere hacer después de mirar una foto.
 class PasoGuia {
@@ -30,8 +30,13 @@ class SenalProximidad {
   static const int msCerca = 150;
 
   /// Convierte el tamaño del objeto en la foto en un ritmo de pulsos.
-  factory SenalProximidad.desde({required double alto, required double x}) {
-    final p = ((alto - umbralLejos) / (umbralMuyCerca - umbralLejos))
+  factory SenalProximidad.desde({
+    required double alto,
+    required double x,
+    double lejos = umbralLejos,
+    double muyCerca = umbralMuyCerca,
+  }) {
+    final p = ((alto - lejos) / (muyCerca - lejos))
         .clamp(0.0, 1.0);
     return SenalProximidad(
       intervalo: Duration(milliseconds: (msLejos - (msLejos - msCerca) * p).round()),
@@ -95,6 +100,14 @@ class GuiaBusqueda {
 
   String get _el => nombre.conArticulo;
 
+  String get _alLlegar => switch (clase) {
+        'stairs' => 'Está justo frente a ti. Puede subir o bajar: '
+            'busca el primer peldaño con el bastón antes de avanzar.',
+        'door' => 'Está frente a ti, a uno o dos pasos. '
+            'Avanza despacio con la mano adelante.',
+        _ => 'Está justo frente a ti, al alcance de tu mano.',
+      };
+
   /// Lo primero que se dice al empezar.
   String get mensajeInicial =>
       'Busco $_el. Apunta el teléfono hacia adelante y gíralo despacio. '
@@ -115,17 +128,21 @@ class GuiaBusqueda {
 
     final x = objetivo.centroX ?? 0.5;
     final centrado = x >= 0.4 && x <= 0.6;
-    _senal = SenalProximidad.desde(alto: objetivo.alto, x: x);
+    _senal = SenalProximidad.desde(
+      alto: objetivo.alto,
+      x: x,
+      lejos: lejosDe(clase),
+      muyCerca: muyCercaDe(clase),
+    );
 
     // ¿Ya lo tiene al alcance?
-    if (centrado && objetivo.alto >= umbralMuyCerca) {
+    if (centrado && objetivo.alto >= muyCercaDe(clase)) {
       _confirmaciones++;
       if (_confirmaciones >= confirmacionesParaEncontrar) {
         _senal = null;
         _encontrado = true;
         return PasoGuia(
-          mensaje: 'Encontraste $_el. Está justo frente a ti, '
-              'al alcance de tu mano.',
+          mensaje: 'Encontraste $_el. $_alLlegar',
           terminada: true,
         );
       }
@@ -167,8 +184,12 @@ class GuiaBusqueda {
     if (x > 0.8) return 'Gira a la derecha.';
     if (x > 0.6) return 'Un poco a la derecha.';
 
-    if (alto >= umbralMuyCerca) return 'Está justo enfrente. Extiende la mano.';
-    if (alto >= umbralCerca) return 'Está enfrente, cerca. Avanza despacio.';
+    if (alto >= muyCercaDe(clase)) {
+      return clase == 'stairs'
+          ? 'Está justo enfrente. Detente.'
+          : 'Está justo enfrente. Extiende la mano.';
+    }
+    if (alto >= cercaDe(clase)) return 'Está enfrente, cerca. Avanza despacio.';
     return 'Está enfrente, más lejos. Camina derecho despacio.';
   }
 

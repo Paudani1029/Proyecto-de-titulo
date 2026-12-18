@@ -173,7 +173,7 @@ class _ContenidoAyuda extends StatelessWidget {
           _linea(c, '“¿Dónde está la botella?”', ' busca un objeto y dice dónde está.'),
           _linea(c, '“Lee esto”', ' te guía para encuadrar un texto y lo lee en voz alta.'),
           _linea(c, '“¿Cuándo vence?”', ' busca solo la fecha de vencimiento.'),
-          _linea(c, '“¿Cuánto cuesta?”', ' busca solo el precio.'),
+          _linea(c, '“¿Cuánto cuesta?”', ' lee el precio y las ofertas, y calcula cuánto ahorras.'),
           _linea(c, '“¿Qué billete es?”', ' reconoce billetes chilenos.'),
           _linea(c, '“¿De qué color es?”', ' dice el color de lo que apuntas.'),
           _linea(c, '“¿Está prendida la luz?”', ' dice si hay luz.'),

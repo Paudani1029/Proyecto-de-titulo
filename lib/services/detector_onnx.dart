@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
 
 import '../models/clases_coco.dart';
-import '../models/clases_obj365.dart';
+import '../models/clases_guia.dart';
 import '../models/deteccion.dart';
 import 'banco_pruebas.dart';
 import 'detector_objetos.dart';
@@ -25,13 +25,16 @@ import 'detector_objetos.dart';
 
 enum ModeloDeteccion {
   /// D-FINE-S entrenado con Objects365: 365 clases (basureros, conos, postes,
-  /// señales, muebles, llaves, lentes...). El que usa la app por defecto.
+  /// señales, muebles, llaves, lentes...), más escaleras y puertas, que agrega una
+  /// cabeza pequeña entrenada sobre el mismo modelo (herramientas/guia/). Las 365
+  /// clases dan exactamente lo mismo que sin ella. El que usa la app por defecto.
   dfineSObj365(
     nombre: 'D-FINE-S 365',
-    asset: 'assets/modelos/dfine-s-obj365-v1.onnx',
-    clases: clasesObj365,
+    asset: 'assets/modelos/dfine-s-obj365-guia-v1.onnx',
+    clases: clasesObj365Guia,
     letterbox: false,
     umbral: 0.45,
+    umbralesPorClase: {'stairs': 0.7, 'door': 0.7},
   ),
 
   /// D-FINE-S entrenado con COCO: solo 80 clases, pero más preciso en ellas (~48 AP).
@@ -58,6 +61,7 @@ enum ModeloDeteccion {
     required this.clases,
     required this.letterbox,
     required this.umbral,
+    this.umbralesPorClase = const {},
   });
 
   final String nombre;
@@ -72,6 +76,12 @@ enum ModeloDeteccion {
 
   /// Confianza mínima para aceptar un objeto. Cada modelo calibra distinto.
   final double umbral;
+
+  /// Clases que necesitan otro umbral (las de la cabeza del modo guía se
+  /// calibraron aparte con fotos de prueba).
+  final Map<String, double> umbralesPorClase;
+
+  double umbralDe(String clase) => umbralesPorClase[clase] ?? umbral;
 }
 
 enum Acelerador {
@@ -260,9 +270,9 @@ class DetectorOnnx implements DetectorObjetos {
     final detecciones = <Deteccion>[];
     for (var i = 0; i < puntajes.length; i++) {
       final confianza = (puntajes[i] as num).toDouble();
-      if (confianza < modelo.umbral) continue;
       final indice = (clases[i] as num).toInt();
       if (indice < 0 || indice >= modelo.clases.length) continue;
+      if (confianza < modelo.umbralDe(modelo.clases[indice])) continue;
 
       final x1 = fraccion(cajas[i * 4], escalaX);
       final y1 = fraccion(cajas[i * 4 + 1], escalaY);

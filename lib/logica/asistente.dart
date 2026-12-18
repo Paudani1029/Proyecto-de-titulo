@@ -34,6 +34,7 @@ import 'guia_lectura.dart';
 import 'lector_textos.dart';
 import 'interprete_comandos.dart';
 import 'medicamentos.dart';
+import 'puertas_y_escaleras.dart';
 
 /// Lo que la pantalla necesita saber para dibujarse.
 enum EstadoAsistente {
@@ -176,7 +177,9 @@ class Asistente extends ChangeNotifier {
   bool _cancelado = false;
   Future<void> _cola = Future<void>.value();
   final Map<String, DateTime> _ultimasAlertas = {};
+  final _confirmador = ConfirmadorPuertasEscaleras();
   bool _huboAlerta = false;
+  bool _huboEscalera = false;
   int _libres = 0;
   bool _bucleIniciado = false;
   bool _cambiandoCamara = false;
@@ -1048,8 +1051,10 @@ class Asistente extends ChangeNotifier {
     if (_faltaCamara()) return;
     _modoGuia = true;
     _huboAlerta = false;
+    _huboEscalera = false;
     _libres = 0;
     _ultimasAlertas.clear();
+    _confirmador.reiniciar();
     _decir(textoActivarGuia);
   }
 
@@ -1101,7 +1106,10 @@ class Asistente extends ChangeNotifier {
   /// Devuelve true si dijo un aviso de peligro.
   Future<bool> _revisarPeligros(List<Deteccion> detecciones) async {
 
-    final alertas = evaluarRiesgos(detecciones, modoGuia: _modoGuia);
+    final alertas = evaluarRiesgos(
+      _modoGuia ? _confirmador.filtrar(detecciones) : detecciones,
+      modoGuia: _modoGuia,
+    );
     final ahora = DateTime.now();
 
     // No repetir el mismo aviso durante 8 segundos
@@ -1116,6 +1124,7 @@ class Asistente extends ChangeNotifier {
         _ultimasAlertas[a.clave] = ahora;
       }
       _huboAlerta = true;
+      if (nuevas.any((a) => a.clave == 'stairs')) _huboEscalera = true;
       _libres = 0;
 
       // La seguridad va primero: si estaba escuchando, se corta para avisar
@@ -1131,7 +1140,13 @@ class Asistente extends ChangeNotifier {
       _libres++;
       if (_modoGuia && _huboAlerta && _libres >= 2) {
         _huboAlerta = false;
-        _decir('El frente está libre de obstáculos conocidos.');
+        // Perder de vista una escalera no significa que ya no esté: puede haber
+        // quedado bajo la cámara, justo a los pies.
+        _decir(_huboEscalera
+            ? 'Ya no veo la escalera, pero puede estar a tus pies. '
+                'Compruébalo con el bastón.'
+            : 'El frente está libre de obstáculos conocidos.');
+        _huboEscalera = false;
         return true;
       }
     }
