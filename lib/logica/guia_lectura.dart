@@ -45,6 +45,13 @@ class GuiaLectura {
 
   /// Fotos en que una fecha dudosa debe verse igual antes de decirla.
   static const int fotosIgualesFecha = 2;
+
+  /// Fotos en que un precio debe verse igual antes de decirlo: en la primera
+  /// puede faltar la mitad de la promoción.
+  static const int fotosIgualesPrecio = 2;
+
+  /// Si ninguna lectura se repite, se dice la mejor pasado este tiempo.
+  static const Duration esperaPrecio = Duration(seconds: 5);
   static const Duration pausaEntreMensajes = Duration(milliseconds: 2500);
   static const Duration repetirInstruccion = Duration(seconds: 5);
   static const Duration repetirPista = Duration(seconds: 7);
@@ -69,6 +76,10 @@ class GuiaLectura {
 
   /// En cuántas fotos se vio cada fecha que no era segura.
   final Map<String, int> _vencimientosVistos = {};
+
+  /// En cuántas fotos se vio cada lectura de precios.
+  final Map<String, int> _preciosVistos = {};
+  DateTime? _primerPrecio;
 
   String get mensajeInicial => switch (que) {
         QueLeer.todo =>
@@ -132,7 +143,7 @@ class GuiaLectura {
       QueLeer.vencimiento => _vencimiento(utiles, ahora),
       QueLeer.billete => _billete.procesar(utiles),
       QueLeer.medicamento => buscarDato?.call(utiles),
-      _ => responderPrecio(utiles),
+      _ => _precio(utiles, ahora),
     };
     if (respuesta != null) {
       return PasoLectura(mensaje: respuesta, terminada: true, exito: true);
@@ -174,6 +185,21 @@ class GuiaLectura {
           'por la etiqueta.';
     }
     return _hablar(pista, ahora);
+  }
+
+  /// La lectura de precios que más se repite o, si ninguna se repite, la más
+  /// completa.
+  String? _precio(List<BloqueTexto> utiles, DateTime ahora) {
+    final lectura = responderPrecio(utiles);
+    if (lectura != null) {
+      _primerPrecio ??= ahora;
+      final veces = (_preciosVistos[lectura] ?? 0) + 1;
+      _preciosVistos[lectura] = veces;
+      if (veces >= fotosIgualesPrecio) return lectura;
+    }
+    final desde = _primerPrecio;
+    if (desde == null || ahora.difference(desde) < esperaPrecio) return null;
+    return _preciosVistos.keys.reduce((a, b) => b.length > a.length ? b : a);
   }
 
   /// Una fecha clara se dice de inmediato. Una dudosa (sin etiqueta, con letras

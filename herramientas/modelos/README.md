@@ -6,6 +6,7 @@ con licencia **Apache 2.0** (uso comercial permitido):
 | Archivo en `assets/modelos/` | Modelo | Origen |
 |---|---|---|
 | `dfine-s-coco-v2.onnx` | D-FINE-S (COCO) | Pesos oficiales `ustc-community/dfine-small-coco` (Hugging Face), exportados con `exportar_dfine.py` |
+| `dfine-s-obj365-guia-v1.onnx` | D-FINE-S (Objects365) + escaleras y puertas | Pesos oficiales `ustc-community/dfine-small-obj365` con una cabeza propia: ver `herramientas/guia/` |
 | `rtmdet-s-coco-v1.onnx` | RTMDet-s (COCO) | `bukuroo/RTMDet-ONNX` → `rtmdet-s-coco.onnx`, adaptado con `adaptar_rtmdet.py` |
 
 Los dos quedan con la misma entrada y salida, así la app los trata igual:

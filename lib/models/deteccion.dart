@@ -4,6 +4,7 @@ class Deteccion {
     required this.clase,
     required this.confianza,
     this.centroX,
+    this.centroY,
     this.alto = 0,
     this.ancho = 0,
   });
@@ -17,6 +18,10 @@ class Deteccion {
   /// Posición horizontal del centro: 0 = extremo izquierdo, 1 = extremo derecho.
   /// Es null si el detector no entregó coordenadas.
   final double? centroX;
+
+  /// Posición vertical del centro: 0 = borde de arriba, 1 = borde de abajo.
+  /// Sirve para recortar el objeto de la foto (p. ej. un semáforo).
+  final double? centroY;
 
   /// Alto del recuadro como fracción de la altura de la foto (0 a 1).
   /// Un objeto más grande en la foto suele estar más cerca.

@@ -34,6 +34,8 @@ import 'guia_lectura.dart';
 import 'lector_textos.dart';
 import 'interprete_comandos.dart';
 import 'medicamentos.dart';
+import 'puertas_y_escaleras.dart';
+import 'semaforos.dart';
 
 /// Lo que la pantalla necesita saber para dibujarse.
 enum EstadoAsistente {
@@ -176,7 +178,10 @@ class Asistente extends ChangeNotifier {
   bool _cancelado = false;
   Future<void> _cola = Future<void>.value();
   final Map<String, DateTime> _ultimasAlertas = {};
+  final _confirmador = ConfirmadorPuertasEscaleras();
+  final _semaforo = VigiaSemaforo();
   bool _huboAlerta = false;
+  bool _huboEscalera = false;
   int _libres = 0;
   bool _bucleIniciado = false;
   bool _cambiandoCamara = false;
@@ -350,13 +355,20 @@ class Asistente extends ChangeNotifier {
   }
 
   /// Toma una foto, busca objetos y BORRA la foto (no se guarda nada).
-  Future<List<Deteccion>?> _analizar() {
+  ///
+  /// [conLaFoto] se llama antes de borrarla, por si hay que mirar algo más en
+  /// ella (el color de un semáforo).
+  Future<List<Deteccion>?> _analizar({
+    Future<void> Function(String ruta, List<Deteccion> detecciones)? conLaFoto,
+  }) {
     return _enCola<List<Deteccion>?>(() async {
       final ruta = await _fuente.capturarFoto();
       _registrarCaptura(ruta != null);
       if (ruta == null) return null;
       try {
-        return await _detector.detectar(ruta);
+        final detecciones = await _detector.detectar(ruta);
+        if (conLaFoto != null) await conLaFoto(ruta, detecciones);
+        return detecciones;
       } catch (e) {
         debugPrint('Error al detectar: $e');
         return null;
@@ -1048,8 +1060,11 @@ class Asistente extends ChangeNotifier {
     if (_faltaCamara()) return;
     _modoGuia = true;
     _huboAlerta = false;
+    _huboEscalera = false;
     _libres = 0;
     _ultimasAlertas.clear();
+    _confirmador.reiniciar();
+    _semaforo.reiniciar();
     _decir(textoActivarGuia);
   }
 
@@ -1084,13 +1099,22 @@ class Asistente extends ChangeNotifier {
 
   /// Una sola foto sirve para los peligros y para la búsqueda.
   Future<void> _revisarEscena() async {
-    final detecciones = await _analizar();
+    final guia = _modoGuia;
+    final detecciones = await _analizar(conLaFoto: guia ? _mirarSemaforos : null);
     if (detecciones == null || !_activo) return;
 
     // La seguridad va primero: si hubo aviso de peligro, esta foto no guía
     final avisoPeligro = await _revisarPeligros(detecciones);
 
     // Mientras el usuario habla no se le dan instrucciones (el micrófono las oiría)
+    // El semáforo espera si se acaba de avisar un peligro (queda pendiente)
+    final semaforo = guia && _modoGuia ? _semaforo.mensaje : null;
+    if (semaforo != null && !avisoPeligro && !_escuchando && !_pensando) {
+      _semaforo.dicho();
+      _decir(semaforo);
+      return;
+    }
+
     if (!avisoPeligro && !_escuchando && !_pensando) {
       _avanzarBusqueda(detecciones);
     } else if (_escuchando) {
@@ -1098,10 +1122,21 @@ class Asistente extends ChangeNotifier {
     }
   }
 
+  /// Lee el color de los semáforos que están al frente (solo en el modo guía).
+  /// Si no hay ninguno, cuenta como una foto sin color.
+  Future<void> _mirarSemaforos(String ruta, List<Deteccion> detecciones) async {
+    final candidatos = semaforosCandidatos(detecciones);
+    final recortes = await leerRecortes(ruta, candidatos);
+    _semaforo.procesar(recortes.map(leerColorSemaforo).toList());
+  }
+
   /// Devuelve true si dijo un aviso de peligro.
   Future<bool> _revisarPeligros(List<Deteccion> detecciones) async {
 
-    final alertas = evaluarRiesgos(detecciones, modoGuia: _modoGuia);
+    final alertas = evaluarRiesgos(
+      _modoGuia ? _confirmador.filtrar(detecciones) : detecciones,
+      modoGuia: _modoGuia,
+    );
     final ahora = DateTime.now();
 
     // No repetir el mismo aviso durante 8 segundos
@@ -1116,6 +1151,7 @@ class Asistente extends ChangeNotifier {
         _ultimasAlertas[a.clave] = ahora;
       }
       _huboAlerta = true;
+      if (nuevas.any((a) => a.clave == 'stairs')) _huboEscalera = true;
       _libres = 0;
 
       // La seguridad va primero: si estaba escuchando, se corta para avisar
@@ -1131,7 +1167,13 @@ class Asistente extends ChangeNotifier {
       _libres++;
       if (_modoGuia && _huboAlerta && _libres >= 2) {
         _huboAlerta = false;
-        _decir('El frente está libre de obstáculos conocidos.');
+        // Perder de vista una escalera no significa que ya no esté: puede haber
+        // quedado bajo la cámara, justo a los pies.
+        _decir(_huboEscalera
+            ? 'Ya no veo la escalera, pero puede estar a tus pies. '
+                'Compruébalo con el bastón.'
+            : 'El frente está libre de obstáculos conocidos.');
+        _huboEscalera = false;
         return true;
       }
     }

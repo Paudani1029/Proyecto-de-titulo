@@ -77,6 +77,8 @@ void main() {
       ('¿está vencido?', QueLeer.vencimiento),
       ('¿cuánto cuesta?', QueLeer.precio),
       ('¿qué precio tiene?', QueLeer.precio),
+      ('¿está en oferta?', QueLeer.precio),
+      ('¿hay alguna promoción?', QueLeer.precio),
       ('¿dónde está el precio?', QueLeer.precio),
       ('¿cuánto vale esto?', QueLeer.precio),
     ];

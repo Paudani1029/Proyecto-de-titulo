@@ -228,7 +228,8 @@ Comando interpretarComando(String frase) {
       'vencio', 'vencido', 'vencida', 'caducado', 'caducada'])) {
     return const Comando(TipoComando.leerTexto, queLeer: QueLeer.vencimiento);
   }
-  if (tiene(['precio', 'cuesta', 'cuestan', 'valor']) ||
+  if (tiene(['precio', 'precios', 'cuesta', 'cuestan', 'valor', 'oferta',
+          'ofertas', 'promocion', 'promociones', 'descuento']) ||
       contiene('cuanto vale') ||
       contiene('cuanto valen') ||
       contiene('cuanto sale')) {

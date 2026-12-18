@@ -19,6 +19,7 @@ class FechaEncontrada {
     this.dudosa = false,
     this.ambigua = false,
     this.sinAnio = false,
+    this.deducida = false,
   });
 
   /// Si [sinAnio] es true, es solo el año actual y no debe decirse.
@@ -38,6 +39,9 @@ class FechaEncontrada {
 
   /// El envase solo trae día y mes ("VENC 12/03").
   final bool sinAnio;
+
+  /// El envase no dice cuál es cuál; se supo por el orden ("L0353 0426 0927").
+  final bool deducida;
 
   /// Último día en que el producto sigue vigente.
   DateTime get ultimoDia =>
@@ -383,7 +387,7 @@ _Candidata? _conMesEscrito(String dia, int? mes, String anio, DateTime hoy) {
 _Candidata? _pegada(String t, DateTime hoy) {
   if (_letraONumero.allMatches(t).length > 2) return null; // es una palabra
   if (t.length == 4) {
-    return _corta(int.parse(t.substring(0, 2)), int.parse(t.substring(2)), hoy,
+    return _corta(_numero(t.substring(0, 2))!, _numero(t.substring(2))!, hoy,
         conDia: false);
   }
   final normal = _diaMesAnio(
@@ -408,6 +412,14 @@ _Candidata? _sinAnio(int dia, int? mes, DateTime hoy) {
   if (dia < 1 || DateTime(2028, mes, dia).month != mes) return null;
   return _Candidata(hoy.year, mes, dia, sinAnio: true);
 }
+
+/// "09/27" sin etiqueta también puede ser el vencimiento, si el mes trae sus dos
+/// cifras y el año es cercano. Sin etiqueta nunca se da por seguro.
+bool _esMesAnio(String texto, _Candidata c, DateTime hoy) =>
+    !c.sinAnio &&
+    RegExp(r'^\d{2} ?[/\-] ?\d{2}$').hasMatch(texto) &&
+    c.anio >= hoy.year - 3 &&
+    c.anio <= hoy.year + 8;
 
 /// Fechas de la línea, con su inicio y su fin, de izquierda a derecha.
 List<(int, int, _Candidata)> _fechasEnLinea(String linea, DateTime hoy) {
@@ -451,7 +463,9 @@ List<(int, int, _Candidata)> _fechasEnLinea(String linea, DateTime hoy) {
       if (exige) usados.add((m.start, m.end));
 
       c.dudosa = exige || corregida;
-      c.exigeEtiqueta = exige ||
+      c.exigeEtiqueta = (exige && !(forma == 'corta!' &&
+              !RegExp(r'[/.\-]$').hasMatch(linea.substring(0, m.start)) &&
+              _esMesAnio(m[0]!, c, hoy))) ||
           (forma == 'Ma' &&
               m[2]!.length == 2 &&
               _mesesQueSonPalabras.contains(m[1]!));
@@ -459,6 +473,110 @@ List<(int, int, _Candidata)> _fechasEnLinea(String linea, DateTime hoy) {
     }
   }
   return halladas..sort((a, b) => a.$1.compareTo(b.$1));
+}
+
+// ---------------------------------------------------------------------------
+// Lote, elaboración y vencimiento seguidos, sin etiquetas
+// ---------------------------------------------------------------------------
+
+const String _lote = r'(?:LOTE?|L)[ .:]*[A-Z0-9\-]{2,12}';
+final String _corrida = '(?:$_n{8}|$_n{6}|$_n{4})';
+const String _conBarra = r'(?:\d{2}[/.\-]\d{2})';
+
+/// L0353 0426 0927 · 04/26 09/27 · 0426 0927 L0353.
+/// Grupos: 1 y 4 = lote, 2 y 3 = las fechas.
+final RegExp _dosSeguidas = RegExp(
+    '(?<![A-Z\\d/.\\-])(?:($_lote) )?($_corrida|$_conBarra) ($_corrida|$_conBarra)'
+    '(?: ($_lote)(?![A-Z\\d]))?'
+    r'(?![A-Z\d]| ?[/.\-:]\d| \d)');
+
+/// L0353 0927
+final RegExp _loteYFecha =
+    RegExp('(?<![A-Z\\d])$_lote ($_n{4})(?![A-Z\\d]| ?[/.\\-:]\\d| \\d)');
+
+_Candidata? _sinSeparar(String t, DateTime hoy) {
+  if (!RegExp(r'[/.\-]').hasMatch(t)) return _pegada(t, hoy);
+  final partes = t.split(RegExp(r'[/.\-]')).map(int.parse).toList();
+  return _corta(partes[0], partes[1], hoy, conDia: false);
+}
+
+/// Muchos envases imprimen el lote, la elaboración y el vencimiento uno tras
+/// otro: "L0353 0426 0927" es lote 353, elaborado en abril de 2026 y vence en
+/// septiembre de 2027. Se reconoce por el orden: la primera fecha ya pasó y la
+/// segunda viene después. Lo leído se borra de [textos].
+List<FechaEncontrada> _sacarSeguidas(List<String> textos, DateTime hoy) {
+  final halladas = <FechaEncontrada>[];
+
+  bool leer(String texto, RegExpMatch m) {
+    final (lote, a, b) = (m[1] ?? m[4], m[2]!, m[3]!);
+    if (a.length != b.length) return false;
+    // Números pegados y sin lote: solo si no hay nada más en la línea
+    final pegadas = !RegExp(r'[/.\-]').hasMatch(a);
+    if (lote == null && pegadas && m[0]!.length != texto.length) return false;
+    // "VENC 0927 ...": la etiqueta manda
+    final antes = texto.substring(0, m.start);
+    if (_etiquetas.first.$2.hasMatch(antes) && !_etiquetas[1].$2.hasMatch(antes)) {
+      return false;
+    }
+
+    final elab = _sinSeparar(a, hoy), venc = _sinSeparar(b, hoy);
+    if (elab == null || venc == null || elab.ambigua || venc.ambigua) return false;
+    if ((elab.dia == null) != (venc.dia == null)) return false;
+    final hecho = DateTime(elab.anio, elab.mes, elab.dia ?? 1);
+    final vence = DateTime(venc.anio, venc.mes, venc.dia ?? 1);
+    if (hecho.isAfter(hoy) || !vence.isAfter(hecho)) return false;
+    if (venc.anio - elab.anio > 10) return false;
+
+    for (final (c, tipo) in [
+      (elab, TipoFecha.elaboracion),
+      (venc, TipoFecha.vencimiento),
+    ]) {
+      halladas.add(FechaEncontrada(
+        anio: c.anio,
+        mes: c.mes,
+        dia: c.dia,
+        tipo: tipo,
+        dudosa: true,
+        deducida: true,
+      ));
+    }
+    return true;
+  }
+
+  for (var i = 0; i < textos.length; i++) {
+    // En una línea, o cada dato en la suya
+    for (var largo = 1; largo <= 3 && i + largo <= textos.length; largo++) {
+      final junto = textos.sublist(i, i + largo).join(' ');
+      final m = _dosSeguidas.firstMatch(junto);
+      if (m == null) continue;
+      final entero = m[1] != null && m[0]!.length == junto.length;
+      if (largo > 1 && !entero) continue;
+      if (!leer(junto, m)) continue;
+      textos[i] = junto.replaceRange(m.start, m.end, ' ');
+      for (var k = 1; k < largo; k++) {
+        textos[i + k] = '';
+      }
+      break;
+    }
+  }
+  if (halladas.isNotEmpty) return halladas;
+
+  // Lote y una sola fecha que aún no llega: no puede ser la elaboración, pero
+  // sin la otra fecha no hay cómo comprobarlo
+  for (var i = 0; i < textos.length; i++) {
+    final m = _loteYFecha.firstMatch(textos[i]);
+    final c = m == null ? null : _pegada(m[1]!, hoy);
+    if (c == null || !DateTime(c.anio, c.mes + 1, 0).isAfter(hoy)) continue;
+    if (c.anio > hoy.year + 8) continue;
+    halladas.add(FechaEncontrada(
+      anio: c.anio,
+      mes: c.mes,
+      tipo: TipoFecha.sinEtiqueta,
+      dudosa: true,
+    ));
+    textos[i] = textos[i].replaceRange(m!.start, m.end, ' ');
+  }
+  return halladas;
 }
 
 // ---------------------------------------------------------------------------
@@ -499,6 +617,8 @@ List<FechaEncontrada> buscarFechas(List<String> lineas, {DateTime? hoy}) {
   final ahora = hoy ?? DateTime.now();
   final textos = _unirAnioSuelto(lineas.map(_limpiar).toList());
 
+  final seguidas = _sacarSeguidas(textos, ahora);
+
   // El texto se recorre como una fila de etiquetas y fechas
   final grupos = [_Grupo()];
   for (var i = 0; i < textos.length; i++) {
@@ -525,6 +645,7 @@ List<FechaEncontrada> buscarFechas(List<String> lineas, {DateTime? hoy}) {
   }
 
   final resultado = [
+    ...seguidas,
     for (var g = 0; g < grupos.length; g++)
       ..._fechasDelGrupo(
           grupos[g], g + 1 < grupos.length ? grupos[g + 1] : null, textos),
@@ -712,7 +833,14 @@ LecturaVencimiento? leerVencimiento(List<BloqueTexto> bloques, DateTime hoy) {
         segura: false,
       );
     }
-    final extra = falta.isEmpty ? '' : ' ${_mayuscula(falta)}.';
+    var extra = falta.isEmpty ? '' : ' ${_mayuscula(falta)}.';
+    if (f.deducida) {
+      // Se dicen las dos, para que se note si el orden era otro
+      final elab = fechas
+          .where((e) => e.deducida && e.tipo == TipoFecha.elaboracion)
+          .first;
+      extra += ' Elaborado ${_fechaHablada(elab)}.';
+    }
     return LecturaVencimiento('Vence ${_fechaHablada(f)}.$extra',
         segura: !f.dudosa);
   }
