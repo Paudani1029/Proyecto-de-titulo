@@ -29,7 +29,7 @@ const List<_PasoGuia> _pasos = [
     Icons.verified_user,
     'Paso 3 de 3',
     'Recibe avisos de peligro',
-    'Te avisará de obstáculos, escalones, cruces y semáforos en rojo para ayudarte a avanzar con seguridad.',
+    'Te avisará de obstáculos, escaleras, puertas y del color de los semáforos peatonales. Antes de cruzar, escucha siempre el tráfico.',
   ),
 ];
 

@@ -330,6 +330,7 @@ const String textoAyudaVoz =
     'Para terminar, di: para.';
 
 const String textoActivarGuia =
-    'Modo guía activado. Te avisaré si detecto obstáculos, puertas o escaleras. '
+    'Modo guía activado. Te avisaré si detecto obstáculos, puertas, escaleras '
+    'o semáforos en rojo o verde. '
     'Puedo no ver algunas, sobre todo las escaleras que bajan. '
     'Soy un apoyo, no reemplazo tu bastón. Di: para, cuando quieras terminar.';

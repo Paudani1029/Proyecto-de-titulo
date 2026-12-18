@@ -284,6 +284,7 @@ class DetectorOnnx implements DetectorObjetos {
         clase: modelo.clases[indice],
         confianza: confianza,
         centroX: (x1 + x2) / 2,
+        centroY: (y1 + y2) / 2,
         alto: y2 - y1,
         ancho: x2 - x1,
       ));
