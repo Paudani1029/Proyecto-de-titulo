@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'screens/pantalla_bienvenida.dart';
 import 'screens/pantalla_guia.dart';
 import 'screens/pantalla_login.dart';
+import 'screens/pantalla_nueva_clave.dart';
 import 'screens/pantalla_principal.dart';
 import 'screens/pantalla_registro.dart';
 import 'services/cuenta_service.dart';
@@ -15,6 +16,7 @@ import 'services/descripcion_ia_service.dart';
 import 'services/recordatorios_service.dart';
 import 'services/palabra_activacion_service.dart';
 import 'services/preferencias_service.dart';
+import 'services/preferencias_voz.dart';
 import 'theme/lumina_tema.dart';
 
 Future<void> main() async {
@@ -36,6 +38,9 @@ Future<void> main() async {
   // Remedios y sus notificaciones, y si la descripción con IA está activada.
   await RecordatoriosService.cargar();
   await PreferenciasIa.cargar();
+
+  // Velocidad de la voz (solo en este teléfono).
+  await PreferenciasVoz.cargar();
 
   // Si el micrófono se abre al decir "Lumina".
   await PreferenciasActivacion.cargar();
@@ -68,7 +73,7 @@ class LuminaApp extends StatelessWidget {
   }
 }
 
-enum _Etapa { login, registro, bienvenida, guia, principal }
+enum _Etapa { login, registro, bienvenida, guia, principal, nuevaClave }
 
 /// Decide qué pantalla mostrar (mismo flujo que el diseño de Figma).
 class _Raiz extends StatefulWidget {
@@ -100,6 +105,9 @@ class _RaizState extends State<_Raiz> {
           }
         case AuthChangeEvent.signedOut:
           _ir(_Etapa.login);
+        // Se abrió el enlace de "¿Olvidaste tu contraseña?"
+        case AuthChangeEvent.passwordRecovery:
+          _ir(_Etapa.nuevaClave);
         default:
           break;
       }
@@ -133,6 +141,9 @@ class _RaizState extends State<_Raiz> {
           alTerminar: () => _ir(_Etapa.principal),
         ),
       _Etapa.principal => const PantallaPrincipal(),
+      _Etapa.nuevaClave => PantallaNuevaClave(
+          alTerminar: () => _ir(_Etapa.principal),
+        ),
     };
   }
 }

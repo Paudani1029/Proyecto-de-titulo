@@ -25,6 +25,9 @@ enum TipoComando {
   listarMedicamentos,
   borrarMedicamento,
   describirIa,
+  vozMasRapida,
+  vozMasLenta,
+  vozNormal,
   desconocido,
 }
 
@@ -209,6 +212,25 @@ Comando interpretarComando(String frase) {
       t.startsWith('para de ') ||
       contiene('deja de')) {
     return const Comando(TipoComando.detenerGuia);
+  }
+
+  // 1.1) Velocidad de la voz ("habla más rápido", "más despacio")
+  if (contiene('mas rapido') ||
+      contiene('mas rapida') ||
+      contiene('mas ligero') ||
+      contiene('mas ligera')) {
+    return const Comando(TipoComando.vozMasRapida);
+  }
+  if (contiene('mas lento') ||
+      contiene('mas lenta') ||
+      contiene('mas despacio') ||
+      contiene('mas pausado')) {
+    return const Comando(TipoComando.vozMasLenta);
+  }
+  if (contiene('velocidad normal') ||
+      contiene('voz normal') ||
+      contiene('habla normal')) {
+    return const Comando(TipoComando.vozNormal);
   }
 
   // 1.2) Linterna (antes de "luz": "prende la linterna" no pregunta por la luz)

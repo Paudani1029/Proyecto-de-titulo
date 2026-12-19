@@ -36,6 +36,7 @@ import 'interprete_comandos.dart';
 import 'medicamentos.dart';
 import 'puertas_y_escaleras.dart';
 import 'semaforos.dart';
+import 'velocidad_voz.dart';
 
 /// Lo que la pantalla necesita saber para dibujarse.
 enum EstadoAsistente {
@@ -334,6 +335,9 @@ class Asistente extends ChangeNotifier {
     unawaited(_voz.hablar(texto));
   }
 
+  /// Más rápida (+1) o más lenta (-1). Lo usan la voz y los botones de Ajustes.
+  void cambiarVoz(int paso) => _decir(cambiarVelocidadVoz(paso));
+
   void repetirUltimo() {
     unawaited(_voz.hablar(_ultimoMensaje));
   }
@@ -588,6 +592,12 @@ class Asistente extends ChangeNotifier {
         _decir(decirBateria(b?.nivel, cargando: b?.cargando ?? false));
       case TipoComando.repetir:
         repetirUltimo();
+      case TipoComando.vozMasRapida:
+        cambiarVoz(1);
+      case TipoComando.vozMasLenta:
+        cambiarVoz(-1);
+      case TipoComando.vozNormal:
+        _decir(restablecerVelocidadVoz());
       case TipoComando.ayuda:
         _decir(textoAyudaVoz);
       case TipoComando.irADestino:

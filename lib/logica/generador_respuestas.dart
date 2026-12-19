@@ -327,6 +327,7 @@ const String textoAyudaVoz =
     'Para una descripción más completa, di: descríbeme con detalle. '
     'O: guía mi camino. '
     'Si necesitas ayuda urgente, di: auxilio. '
+    'Para cambiar mi velocidad, di: habla más rápido, o más lento. '
     'Para terminar, di: para.';
 
 const String textoActivarGuia =

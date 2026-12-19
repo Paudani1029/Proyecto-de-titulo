@@ -36,80 +36,85 @@ class PantallaBienvenida extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // Ilustración: cámara con escudo
-                  SizedBox(
-                    width: 224,
-                    height: 224,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Opacity(
-                          opacity: 0.5,
-                          child: Container(
-                            width: 224,
-                            height: 224,
+                  // Ilustración: cámara con escudo (solo decorativa)
+                  ExcludeSemantics(
+                    child: SizedBox(
+                      width: 224,
+                      height: 224,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Opacity(
+                            opacity: 0.5,
+                            child: Container(
+                              width: 224,
+                              height: 224,
+                              decoration: BoxDecoration(
+                                color: c.brandSoft,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: 176,
+                            height: 176,
                             decoration: BoxDecoration(
-                              color: c.brandSoft,
+                              color: c.brandPale,
                               shape: BoxShape.circle,
                             ),
                           ),
-                        ),
-                        Container(
-                          width: 176,
-                          height: 176,
-                          decoration: BoxDecoration(
-                            color: c.brandPale,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        Container(
-                          width: 128,
-                          height: 128,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: c.brand,
-                            shape: BoxShape.circle,
-                            boxShadow: LuminaColors.sombraControl,
-                          ),
-                          child: Icon(
-                            Icons.photo_camera,
-                            size: 64,
-                            color: c.onBrand,
-                          ),
-                        ),
-                        Positioned(
-                          right: 12,
-                          bottom: 16,
-                          child: Container(
-                            width: 64,
-                            height: 64,
+                          Container(
+                            width: 128,
+                            height: 128,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
-                              color: c.success,
+                              color: c.brand,
                               shape: BoxShape.circle,
-                              border: Border.all(color: c.surface, width: 4),
-                              boxShadow: LuminaColors.sombraTarjeta,
+                              boxShadow: LuminaColors.sombraControl,
                             ),
                             child: Icon(
-                              Icons.verified_user,
-                              size: 36,
+                              Icons.photo_camera,
+                              size: 64,
                               color: c.onBrand,
                             ),
                           ),
-                        ),
-                      ],
+                          Positioned(
+                            right: 12,
+                            bottom: 16,
+                            child: Container(
+                              width: 64,
+                              height: 64,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: c.success,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: c.surface, width: 4),
+                                boxShadow: LuminaColors.sombraTarjeta,
+                              ),
+                              child: Icon(
+                                Icons.verified_user,
+                                size: 36,
+                                color: c.onBrand,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 32),
-                  Text(
-                    '¡Bienvenido a Lumina!',
-                    textAlign: TextAlign.center,
-                    style: estiloTexto(
-                      36,
-                      FontWeight.w800,
-                      c.ink,
-                      altura: 1.15,
-                      espaciado: -0.5,
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      '¡Bienvenido a Lumina!',
+                      textAlign: TextAlign.center,
+                      style: estiloTexto(
+                        36,
+                        FontWeight.w800,
+                        c.ink,
+                        altura: 1.15,
+                        espaciado: -0.5,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -146,13 +151,9 @@ class PantallaBienvenida extends StatelessWidget {
               ),
             ),
           ),
-          BotonPrimario(
-            texto: 'Conocer cómo funciona',
-            onPressed: alContinuar,
-          ),
+          BotonPrimario(texto: 'Conocer cómo funciona', onPressed: alContinuar),
         ],
       ),
     );
   }
 }
- 
