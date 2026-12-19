@@ -10,8 +10,8 @@ class _PasoGuia {
   final String etiqueta;
   final String titulo;
   final String descripcion;
-} 
- 
+}
+
 const List<_PasoGuia> _pasos = [
   _PasoGuia(
     Icons.photo_camera,
@@ -107,37 +107,48 @@ class _PantallaGuiaState extends State<PantallaGuia> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Container(
-                    width: 192,
-                    height: 192,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: c.brandPale,
-                      shape: BoxShape.circle,
-                      boxShadow: LuminaColors.sombraTarjeta,
+                  ExcludeSemantics(
+                    child: Container(
+                      width: 192,
+                      height: 192,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: c.brandPale,
+                        shape: BoxShape.circle,
+                        boxShadow: LuminaColors.sombraTarjeta,
+                      ),
+                      child: Icon(actual.icono, size: 64, color: c.brand),
                     ),
-                    child: Icon(actual.icono, size: 64, color: c.brand),
                   ),
                   const SizedBox(height: 32),
-                  Text(
-                    actual.etiqueta.toUpperCase(),
-                    style: estiloTexto(
-                      16,
-                      FontWeight.w800,
-                      c.brandStrong,
-                      espaciado: 0.8,
+                  // "Paso 1 de 3" ya lo dice la barra de progreso; en mayúsculas,
+                  // TalkBack podría deletrearlo.
+                  ExcludeSemantics(
+                    child: Text(
+                      actual.etiqueta.toUpperCase(),
+                      style: estiloTexto(
+                        16,
+                        FontWeight.w800,
+                        c.brandStrong,
+                        espaciado: 0.8,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    actual.titulo,
-                    textAlign: TextAlign.center,
-                    style: estiloTexto(
-                      30,
-                      FontWeight.w800,
-                      c.ink,
-                      altura: 1.2,
-                      espaciado: -0.4,
+                  // Región en vivo: al tocar "Siguiente", TalkBack lee el paso nuevo
+                  Semantics(
+                    header: true,
+                    liveRegion: true,
+                    child: Text(
+                      actual.titulo,
+                      textAlign: TextAlign.center,
+                      style: estiloTexto(
+                        30,
+                        FontWeight.w800,
+                        c.ink,
+                        altura: 1.2,
+                        espaciado: -0.4,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -153,8 +164,10 @@ class _PantallaGuiaState extends State<PantallaGuia> {
                   ),
                   const SizedBox(height: 28),
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
                     decoration: BoxDecoration(
                       color: c.successSoft,
                       borderRadius: BorderRadius.circular(16),

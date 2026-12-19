@@ -115,14 +115,17 @@ class _PantallaRegistroState extends State<PantallaRegistro> {
           children: [
             const LuminaLogo(),
             const SizedBox(height: 40),
-            Text(
-              'Crear cuenta',
-              style: estiloTexto(
-                36,
-                FontWeight.w800,
-                c.ink,
-                altura: 1.15,
-                espaciado: -0.5,
+            Semantics(
+              header: true,
+              child: Text(
+                'Crear cuenta',
+                style: estiloTexto(
+                  36,
+                  FontWeight.w800,
+                  c.ink,
+                  altura: 1.15,
+                  espaciado: -0.5,
+                ),
               ),
             ),
             const SizedBox(height: 12),

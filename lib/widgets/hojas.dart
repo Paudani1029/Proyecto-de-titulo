@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../logica/asistente.dart';
+import '../logica/velocidad_voz.dart';
 import '../models/aviso_historial.dart';
 import '../services/banco_pruebas.dart';
 import '../logica/medicamentos.dart';
@@ -152,9 +153,12 @@ class _ContenidoAyuda extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '¿Necesitas ayuda?',
-                      style: estiloTexto(24, FontWeight.w800, c.ink),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        '¿Necesitas ayuda?',
+                        style: estiloTexto(24, FontWeight.w800, c.ink),
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -187,6 +191,7 @@ class _ContenidoAyuda extends StatelessWidget {
           _linea(c, '“Guía mi camino”', ' activa el modo guía con avisos de obstáculos.'),
           _linea(c, '“Para”', ' termina la guía.'),
           _linea(c, '“Repite”', ' vuelve a decir el último mensaje (o toca el último mensaje).'),
+          _linea(c, '“Habla más rápido”', ' o “más lento”, o “velocidad normal”. También en Ajustes.'),
           const SizedBox(height: 12),
           BotonPrimario(
             texto: 'Entendido',
@@ -264,9 +269,12 @@ class _TarjetaAjuste extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            titulo,
-                            style: estiloTexto(20, FontWeight.w800, c.ink),
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              titulo,
+                              style: estiloTexto(20, FontWeight.w800, c.ink),
+                            ),
                           ),
                           const SizedBox(height: 2),
                           Text(
@@ -425,9 +433,12 @@ class _ContenidoAjustes extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Ajustes',
-                      style: estiloTexto(30, FontWeight.w800, c.ink),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'Ajustes',
+                        style: estiloTexto(30, FontWeight.w800, c.ink),
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -494,6 +505,10 @@ class _ContenidoAjustes extends StatelessWidget {
 
           // Remedios
           const _TarjetaRemedios(),
+          const SizedBox(height: 16),
+
+          // Velocidad de la voz
+          _TarjetaVelocidadVoz(asistente: asistente),
           const SizedBox(height: 16),
 
           // Activar con el nombre
@@ -619,6 +634,97 @@ class _ContenidoAjustes extends StatelessWidget {
 }
 
 /// Muestra con qué correo se entró y permite cerrar la sesión.
+/// Velocidad de la voz: dos botones grandes en vez de un deslizador, que con
+/// TalkBack es difícil de mover. Cada cambio se confirma con la voz nueva.
+class _TarjetaVelocidadVoz extends StatelessWidget {
+  const _TarjetaVelocidadVoz({required this.asistente});
+
+  final Asistente asistente;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LuminaColors.of(context);
+
+    Widget boton(String texto, IconData icono, int paso, bool habilitado) {
+      return Expanded(
+        child: OutlinedButton.icon(
+          onPressed: habilitado ? () => asistente.cambiarVoz(paso) : null,
+          icon: Icon(icono, size: 26),
+          label: Text(texto, style: estiloTexto(18, FontWeight.w800, c.brandStrong)),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(64),
+            foregroundColor: c.brandStrong,
+            side: BorderSide(color: c.brandBorder, width: 2),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: c.surfaceMuted,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: c.border),
+      ),
+      child: ValueListenableBuilder<int>(
+        valueListenable: nivelVoz,
+        builder: (context, nivel, _) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const _IconoCaja(Icons.speed),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            'Velocidad de la voz',
+                            style: estiloTexto(20, FontWeight.w800, c.ink),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Ahora: ${nivelVozActual.nombre}',
+                          style: estiloTexto(16, FontWeight.w600, c.inkMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  boton('Más lenta', Icons.remove, -1, nivel > 0),
+                  const SizedBox(width: 12),
+                  boton('Más rápida', Icons.add, 1,
+                      nivel < nivelesVoz.length - 1),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'También puedes decir: “habla más rápido”, “más lento” o '
+                '“velocidad normal”.',
+                style: estiloTexto(16, FontWeight.w600, c.inkMuted, altura: 1.5),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _TarjetaCuenta extends StatefulWidget {
   const _TarjetaCuenta();
 

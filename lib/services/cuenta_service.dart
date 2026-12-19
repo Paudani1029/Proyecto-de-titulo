@@ -83,6 +83,18 @@ class CuentaService {
 
   static Future<void> cerrarSesion() => _intentar(_auth.signOut);
 
+  /// Guarda la contraseña nueva (después de abrir el enlace del correo).
+  static Future<void> cambiarClave(String clave) {
+    return _intentar(() => _auth.updateUser(UserAttributes(password: clave)));
+  }
+
+  /// Manda un correo con un enlace para crear una contraseña nueva.
+  static Future<void> recuperarClave(String correo) {
+    return _intentar(
+      () => _auth.resetPasswordForEmail(correo.trim(), redirectTo: redireccion),
+    );
+  }
+
   /// Ejecuta [accion] y convierte cualquier error en un [ErrorCuenta]
   /// con un mensaje en español claro.
   static Future<T> _intentar<T>(Future<T> Function() accion) async {

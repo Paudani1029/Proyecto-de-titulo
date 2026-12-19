@@ -27,6 +27,9 @@ class _PantallaLoginState extends State<PantallaLogin> {
   bool _cargando = false;
   String? _errorServidor;
 
+  /// Confirmación de que se mandó el correo para cambiar la contraseña.
+  String? _aviso;
+
   bool get _completo =>
       _correo.text.trim().isNotEmpty && _clave.text.isNotEmpty;
 
@@ -49,11 +52,33 @@ class _PantallaLoginState extends State<PantallaLogin> {
     if (!_completo || _errorCorreo != null || _errorClave != null) return;
 
     await _conCarga(
-      () => CuentaService.iniciarSesion(
-        correo: _correo.text,
-        clave: _clave.text,
-      ),
+      () =>
+          CuentaService.iniciarSesion(correo: _correo.text, clave: _clave.text),
     );
+  }
+
+  /// Manda un correo con un enlace para crear una contraseña nueva.
+  Future<void> _recuperarClave() async {
+    final error = validarCorreo(_correo.text);
+    if (_correo.text.trim().isEmpty || error != null) {
+      setState(() {
+        _aviso = null;
+        _errorServidor =
+            'Escribe tu correo electrónico arriba y vuelve a '
+            'tocar “¿Olvidaste tu contraseña?”.';
+      });
+      return;
+    }
+    await _conCarga(() async {
+      await CuentaService.recuperarClave(_correo.text);
+      if (mounted) {
+        setState(
+          () => _aviso =
+              'Te enviamos un correo a ${_correo.text.trim()} con un enlace '
+              'para crear una contraseña nueva.',
+        );
+      }
+    });
   }
 
   Future<void> _usarCuentaExterna(ProveedorCuenta proveedor) =>
@@ -63,6 +88,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
     setState(() {
       _cargando = true;
       _errorServidor = null;
+      _aviso = null;
     });
     try {
       await accion();
@@ -90,14 +116,17 @@ class _PantallaLoginState extends State<PantallaLogin> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Bienvenido',
-                    style: estiloTexto(
-                      36,
-                      FontWeight.w800,
-                      c.ink,
-                      altura: 1.15,
-                      espaciado: -0.5,
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      'Bienvenido',
+                      style: estiloTexto(
+                        36,
+                        FontWeight.w800,
+                        c.ink,
+                        altura: 1.15,
+                        espaciado: -0.5,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -136,6 +165,10 @@ class _PantallaLoginState extends State<PantallaLogin> {
                     const SizedBox(height: 20),
                     MensajeFormulario(texto: _errorServidor!),
                   ],
+                  if (_aviso != null) ...[
+                    const SizedBox(height: 20),
+                    MensajeFormulario(texto: _aviso!, exito: true),
+                  ],
                   const SizedBox(height: 20),
                   BotonPrimario(
                     texto: _cargando ? 'Entrando…' : 'Iniciar sesión',
@@ -146,7 +179,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
                     alignment: Alignment.centerLeft,
                     child: EnlaceLumina(
                       texto: '¿Olvidaste tu contraseña?',
-                      onPressed: () {},
+                      onPressed: _cargando ? () {} : _recuperarClave,
                     ),
                   ),
                   const SizedBox(height: 20),

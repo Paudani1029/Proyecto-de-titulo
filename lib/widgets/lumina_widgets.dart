@@ -416,42 +416,54 @@ class _CampoLuminaState extends State<CampoLumina> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(widget.etiqueta, style: estiloTexto(18, FontWeight.w800, c.ink)),
+        // TalkBack lee la etiqueta (y el error) como nombre del campo: si no, solo
+        // anunciaría la pista gris, que además desaparece al empezar a escribir.
+        ExcludeSemantics(
+          child: Text(
+            widget.etiqueta,
+            style: estiloTexto(18, FontWeight.w800, c.ink),
+          ),
+        ),
         const SizedBox(height: 8),
-        TextField(
-          controller: widget.controlador,
-          obscureText: _ocultar,
-          keyboardType: widget.teclado,
-          autofillHints: widget.autocompletar,
-          textInputAction: widget.accionTeclado,
-          textCapitalization: widget.capitalizacion,
-          onChanged: widget.alCambiar,
-          style: estiloTexto(18, FontWeight.w600, c.ink),
-          decoration: InputDecoration(
-            hintText: widget.pista,
-            hintStyle: estiloTexto(18, FontWeight.w600, c.inkMuted),
-            filled: true,
-            fillColor: c.surface,
-            constraints: const BoxConstraints(minHeight: 64),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-            border: borde(c.border),
-            enabledBorder: borde(hayError ? colorError : c.border),
-            focusedBorder: borde(hayError ? colorError : c.brand),
-            suffixIcon: widget.oculto
-                ? IconButton(
-                    iconSize: 28,
-                    constraints:
-                        const BoxConstraints(minWidth: 56, minHeight: 56),
-                    color: c.inkMuted,
-                    tooltip:
-                        _ocultar ? 'Mostrar contraseña' : 'Ocultar contraseña',
-                    icon: Icon(
-                      _ocultar ? Icons.visibility : Icons.visibility_off,
-                    ),
-                    onPressed: () => setState(() => _ocultar = !_ocultar),
-                  )
-                : null,
+        Semantics(
+          label: hayError
+              ? '${widget.etiqueta}. Error: ${widget.error}'
+              : widget.etiqueta,
+          child: TextField(
+            controller: widget.controlador,
+            obscureText: _ocultar,
+            keyboardType: widget.teclado,
+            autofillHints: widget.autocompletar,
+            textInputAction: widget.accionTeclado,
+            textCapitalization: widget.capitalizacion,
+            onChanged: widget.alCambiar,
+            style: estiloTexto(18, FontWeight.w600, c.ink),
+            decoration: InputDecoration(
+              hintText: widget.pista,
+              hintStyle: estiloTexto(18, FontWeight.w600, c.inkMuted),
+              filled: true,
+              fillColor: c.surface,
+              constraints: const BoxConstraints(minHeight: 64),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+              border: borde(c.border),
+              enabledBorder: borde(hayError ? colorError : c.border),
+              focusedBorder: borde(hayError ? colorError : c.brand),
+              suffixIcon: widget.oculto
+                  ? IconButton(
+                      iconSize: 28,
+                      constraints:
+                          const BoxConstraints(minWidth: 56, minHeight: 56),
+                      color: c.inkMuted,
+                      tooltip:
+                          _ocultar ? 'Mostrar contraseña' : 'Ocultar contraseña',
+                      icon: Icon(
+                        _ocultar ? Icons.visibility : Icons.visibility_off,
+                      ),
+                      onPressed: () => setState(() => _ocultar = !_ocultar),
+                    )
+                  : null,
+            ),
           ),
         ),
         if (hayError) ...[

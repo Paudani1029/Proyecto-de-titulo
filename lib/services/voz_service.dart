@@ -1,8 +1,11 @@
 import 'package:flutter_tts/flutter_tts.dart';
 
+import '../logica/velocidad_voz.dart';
+
 class VozService {
   final FlutterTts _tts = FlutterTts();
   bool _inicializado = false;
+  double? _tasa; // la velocidad que tiene puesta el motor de voz
 
   bool _hablando = false;
   DateTime? _fin;
@@ -49,7 +52,7 @@ class VozService {
       print('Error al configurar idioma es-CL: $e');
     }
 
-    await _tts.setSpeechRate(0.5);
+    await _ponerVelocidad();
     await _tts.setVolume(1.0);
     await _tts.setPitch(1.0);
 
@@ -61,8 +64,17 @@ class VozService {
     _inicializado = true;
   }
 
+  /// Aplica la velocidad elegida en Ajustes (solo si cambió).
+  Future<void> _ponerVelocidad() async {
+    final tasa = nivelVozActual.tasa;
+    if (tasa == _tasa) return;
+    await _tts.setSpeechRate(tasa);
+    _tasa = tasa;
+  }
+
   Future<void> hablar(String texto) async {
     await _inicializar();
+    await _ponerVelocidad();
 
     try {
       await _tts.stop();

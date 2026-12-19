@@ -832,8 +832,9 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
   }
 
   Widget _mensajeFlotante(LuminaColors c) {
-    return Semantics(
-      liveRegion: true,
+    // No es región en vivo: Lumina ya lo dice con su voz, y TalkBack lo
+    // repetiría encima.
+    return ExcludeSemantics(
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         decoration: BoxDecoration(
