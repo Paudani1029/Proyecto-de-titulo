@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../widgets/cuentas_externas.dart';
@@ -102,19 +103,48 @@ class CuentaService {
       return await accion();
     } on ErrorCuenta {
       rethrow;
-    } on AuthRetryableFetchException {
-      throw const ErrorCuenta(_sinConexion);
+    } on AuthRetryableFetchException catch (e) {
+      // El servidor respondió con un error (no es culpa de la conexión)
+      if (e.statusCode != null) throw const ErrorCuenta(sinServidor);
+      throw ErrorCuenta(await _sinRespuesta());
     } on AuthException catch (e) {
       throw ErrorCuenta(_traducir(e));
     } on SocketException {
-      throw const ErrorCuenta(_sinConexion);
+      throw ErrorCuenta(await _sinRespuesta());
     } catch (_) {
       throw const ErrorCuenta('Ocurrió un problema. Inténtalo de nuevo.');
     }
   }
 
-  static const String _sinConexion =
+  static const String sinConexion =
       'No hay conexión a internet. Revisa tu conexión e inténtalo de nuevo.';
+
+  static const String sinServidor =
+      'No se pudo conectar con el servidor de Lumina. Tu internet funciona: '
+      'el problema es del servidor. Inténtalo más tarde.';
+
+  /// Revisa si hay internet preguntando por otro sitio. Se puede reemplazar
+  /// en las pruebas.
+  static Future<bool> Function() hayInternet = _hayInternet;
+
+  static Future<bool> _hayInternet() async {
+    try {
+      final r = await InternetAddress.lookup('google.com')
+          .timeout(const Duration(seconds: 5));
+      return r.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// No llegó respuesta: puede ser falta de internet o que el servidor no
+  /// exista (por ejemplo, si Supabase pausó el proyecto).
+  static Future<String> _sinRespuesta() async =>
+      await hayInternet() ? sinServidor : sinConexion;
+
+  /// Para las pruebas: corre [accion] con la misma traducción de errores.
+  @visibleForTesting
+  static Future<T> intentar<T>(Future<T> Function() accion) => _intentar(accion);
 
   static String _traducir(AuthException e) {
     switch (e.code) {
