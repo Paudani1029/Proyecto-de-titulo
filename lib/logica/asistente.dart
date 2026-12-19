@@ -23,6 +23,7 @@ import '../services/pulso_proximidad.dart';
 import '../services/recordatorios_service.dart';
 import '../services/sensor_caidas.dart';
 import '../services/servicios_telefono.dart';
+import '../services/vibrador_avisos.dart';
 import '../services/voz_service.dart';
 import 'colores.dart';
 import 'emergencia.dart';
@@ -37,6 +38,7 @@ import 'medicamentos.dart';
 import 'puertas_y_escaleras.dart';
 import 'semaforos.dart';
 import 'velocidad_voz.dart';
+import 'vibracion_avisos.dart';
 
 /// Lo que la pantalla necesita saber para dibujarse.
 enum EstadoAsistente {
@@ -63,6 +65,7 @@ class Asistente extends ChangeNotifier {
     VozService? voz,
     ComandosVozService? comandos,
     PulsoProximidad? pulso,
+    VibradorAvisos? vibrador,
     LectorTexto? lector,
     ServiciosTelefono? telefono,
     DescripcionIa? ia,
@@ -74,6 +77,7 @@ class Asistente extends ChangeNotifier {
         _fuente = fuente ?? FuenteImagenTelefono(),
         _fuenteFija = fuente != null,
         _pulso = pulso ?? PulsoProximidad(),
+        _vibrador = vibrador ?? VibradorAvisos(),
         _detector = detector ?? DetectorOnnx(),
         _voz = voz ?? VozService(),
         _comandos = comandos ?? ComandosVozService();
@@ -84,6 +88,7 @@ class Asistente extends ChangeNotifier {
   final VozService _voz;
   final ComandosVozService _comandos;
   final PulsoProximidad _pulso;
+  final VibradorAvisos _vibrador; // los avisos de peligro también se sienten
   final LectorTexto _lector;
   final ServiciosTelefono _telefono;
   final DescripcionIa _ia;
@@ -1121,6 +1126,7 @@ class Asistente extends ChangeNotifier {
     final semaforo = guia && _modoGuia ? _semaforo.mensaje : null;
     if (semaforo != null && !avisoPeligro && !_escuchando && !_pensando) {
       _semaforo.dicho();
+      unawaited(_vibrador.vibrar(avisoDeSemaforo(semaforo)));
       _decir(semaforo);
       return;
     }
@@ -1169,6 +1175,9 @@ class Asistente extends ChangeNotifier {
         _cancelado = true;
         await _comandos.cancelar();
       }
+      // Vibra al tiro, antes de la voz: se siente aunque la calle esté ruidosa
+      final aviso = avisoMasImportante(nuevas);
+      if (aviso != null) unawaited(_vibrador.vibrar(aviso));
       _decir(nuevas.take(2).map((a) => a.mensaje).join(' '));
       return true;
     } else if (alertas.isNotEmpty) {

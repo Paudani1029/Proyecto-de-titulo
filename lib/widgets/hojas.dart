@@ -16,6 +16,7 @@ import '../services/preferencias_emergencia.dart';
 import '../services/pulso_proximidad.dart';
 import '../services/recordatorios_service.dart';
 import '../services/servicios_telefono.dart';
+import '../services/vibrador_avisos.dart';
 import '../theme/lumina_tema.dart';
 import 'lumina_widgets.dart';
 
@@ -574,6 +575,27 @@ class _ContenidoAjustes extends StatelessWidget {
                   activo: activo,
                   etiqueta: 'Detectar caídas',
                   onCambio: () => detectarCaidas.value = !activo,
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Vibración con los avisos de peligro
+          _TarjetaAjuste(
+            icono: Icons.edgesensor_high,
+            titulo: 'Vibrar con los avisos',
+            descripcion: 'Cada aviso vibra distinto, para sentirlo aunque '
+                'haya ruido. Escalera: tres largas. Vehículo cerca: cinco '
+                'rápidas. Obstáculo: dos cortas. Puerta: una corta. '
+                'Semáforo en rojo: dos largas. En verde: una larga.',
+            interruptor: ValueListenableBuilder<bool>(
+              valueListenable: vibracionAvisos,
+              builder: (context, activo, _) {
+                return LuminaToggle(
+                  activo: activo,
+                  etiqueta: 'Vibrar con los avisos de peligro',
+                  onCambio: () => vibracionAvisos.value = !activo,
                 );
               },
             ),
