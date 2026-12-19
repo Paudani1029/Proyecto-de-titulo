@@ -177,6 +177,7 @@ class _ContenidoAyuda extends StatelessWidget {
           _linea(c, '“¿Qué tengo enfrente?”', ' describe lo que ve la cámara.'),
           _linea(c, '“¿Dónde está la botella?”', ' busca un objeto y dice dónde está.'),
           _linea(c, '“Lee esto”', ' te guía para encuadrar un texto y lo lee en voz alta.'),
+          _linea(c, '“¿Qué producto es?”', ' busca el código de barras y te dice el producto. Usa la base libre Open Food Facts.'),
           _linea(c, '“¿Cuándo vence?”', ' busca solo la fecha de vencimiento.'),
           _linea(c, '“¿Cuánto cuesta?”', ' lee el precio y las ofertas, y calcula cuánto ahorras.'),
           _linea(c, '“¿Qué billete es?”', ' reconoce billetes chilenos.'),

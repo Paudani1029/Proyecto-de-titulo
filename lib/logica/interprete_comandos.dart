@@ -28,6 +28,7 @@ enum TipoComando {
   vozMasRapida,
   vozMasLenta,
   vozNormal,
+  producto,
   desconocido,
 }
 
@@ -256,6 +257,15 @@ Comando interpretarComando(String frase) {
       contiene('cuanto valen') ||
       contiene('cuanto sale')) {
     return const Comando(TipoComando.leerTexto, queLeer: QueLeer.precio);
+  }
+
+  // 1.6) Código de barras ("¿qué producto es?", "escanea esto")
+  if (contiene('codigo de barra') ||
+      contiene('que producto') ||
+      contiene('cual producto') ||
+      contiene('que marca') ||
+      tiene(['escanea', 'escanear', 'escaneame', 'escanealo', 'escaneo'])) {
+    return const Comando(TipoComando.producto);
   }
 
   // 2) "¿Dónde está la botella?"
