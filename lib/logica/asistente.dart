@@ -14,16 +14,19 @@ import '../services/detector_onnx.dart';
 import '../services/fuente_imagen.dart';
 import '../services/fuente_imagen_esp32.dart';
 import '../services/fuente_imagen_telefono.dart';
+import '../services/lector_codigos_service.dart';
 import '../services/lector_texto_service.dart';
 import '../services/muestreo_imagen.dart';
 import '../services/palabra_activacion_service.dart';
 import '../services/preferencias_camara.dart';
 import '../services/preferencias_emergencia.dart';
+import '../services/productos_service.dart';
 import '../services/pulso_proximidad.dart';
 import '../services/recordatorios_service.dart';
 import '../services/sensor_caidas.dart';
 import '../services/servicios_telefono.dart';
 import '../services/voz_service.dart';
+import 'codigo_barras.dart';
 import 'colores.dart';
 import 'emergencia.dart';
 import 'generador_respuestas.dart';
@@ -64,10 +67,14 @@ class Asistente extends ChangeNotifier {
     ComandosVozService? comandos,
     PulsoProximidad? pulso,
     LectorTexto? lector,
+    LectorCodigos? codigos,
+    BuscadorProductos? productos,
     ServiciosTelefono? telefono,
     DescripcionIa? ia,
     PalabraActivacion? activacion,
   })  : _lector = lector ?? LectorTextoMlKit(),
+        _codigos = codigos ?? LectorCodigosMlKit(),
+        _productos = productos ?? BuscadorOpenFoodFacts(),
         _ia = ia ?? DescripcionIaSupabase(),
         _activacion = activacion ?? PalabraActivacionVosk(),
         _telefono = telefono ?? ServiciosTelefonoAndroid(),
@@ -85,6 +92,8 @@ class Asistente extends ChangeNotifier {
   final ComandosVozService _comandos;
   final PulsoProximidad _pulso;
   final LectorTexto _lector;
+  final LectorCodigos _codigos;
+  final BuscadorProductos _productos;
   final ServiciosTelefono _telefono;
   final DescripcionIa _ia;
 
@@ -118,13 +127,14 @@ class Asistente extends ChangeNotifier {
   bool _modoGuia = false;
   GuiaBusqueda? _busqueda; // no es null mientras guía hacia un objeto
   GuiaLectura? _lectura; // no es null mientras guía para leer un texto
+  GuiaCodigo? _escaneo; // no es null mientras busca un código de barras
   String _ultimoMensaje = 'Toca el círculo y pregúntame algo.';
   final List<AvisoHistorial> _historial = [];
 
   bool get errorCamara => _errorCamara;
   bool get modoGuia => _modoGuia;
   bool get buscando => _busqueda != null;
-  bool get leyendoTexto => _lectura != null;
+  bool get leyendoTexto => _lectura != null || _escaneo != null;
 
   /// true si la cámara en uso tiene linterna (la del teléfono).
   bool get tieneLinterna => _fuente is ConLinterna;
@@ -154,7 +164,7 @@ class Asistente extends ChangeNotifier {
     if (_escuchando) return EstadoAsistente.escuchando;
     if (_pensando || _esperandoIa) return EstadoAsistente.pensando;
     if (_busqueda != null) return EstadoAsistente.buscando;
-    if (_lectura != null) return EstadoAsistente.leyendo;
+    if (_lectura != null || _escaneo != null) return EstadoAsistente.leyendo;
     if (_modoGuia) return EstadoAsistente.guiando;
     return EstadoAsistente.atento;
   }
@@ -197,6 +207,7 @@ class Asistente extends ChangeNotifier {
   void dispose() {
     _activo = false;
     _lectura = null; // corta el ciclo de lectura
+    _escaneo = null;
     detectarCaidas.removeListener(_configurarCaidas);
     activarConNombre.removeListener(_alCambiarActivacion);
     _cicloDeVida?.dispose();
@@ -207,6 +218,7 @@ class Asistente extends ChangeNotifier {
     emergencia.dispose();
     unawaited(_pulso.liberar());
     _lector.liberar();
+    _codigos.liberar();
     _comandos.liberar();
     _fuente.desconectar();
     _detector.liberar();
@@ -527,12 +539,15 @@ class Asistente extends ChangeNotifier {
         c.tipo == TipoComando.cancelar ||
         c.tipo == TipoComando.repetir;
     if (_lectura != null && !sigueLectura) _lectura = null;
+    if (_escaneo != null && !sigueLectura) _escaneo = null;
 
     switch (c.tipo) {
       case TipoComando.leerTexto:
         // Sin await: la guía dura varios segundos y el círculo debe seguir
         // respondiendo (para decir "para", por ejemplo)
         unawaited(leerTexto(que: c.queLeer));
+      case TipoComando.producto:
+        unawaited(reconocerProducto());
       case TipoComando.queHayEnfrente:
         if (_faltaCamara()) return;
         await _responderConFoto(describirEscena);
@@ -613,7 +628,7 @@ class Asistente extends ChangeNotifier {
   /// "Para": corta primero la búsqueda; si no había, la guía de camino.
   /// Si estaba leyendo, la voz ya se cortó al tocar el círculo.
   void _detener(bool estabaLeyendo) {
-    if (_lectura != null) {
+    if (_lectura != null || _escaneo != null) {
       detenerLectura();
     } else if (estabaLeyendo && _busqueda == null && !_modoGuia) {
       _decir('Listo, dejé de leer.');
@@ -966,11 +981,85 @@ class Asistente extends ChangeNotifier {
     }
   }
 
+  // ------------------------------------------------------------------
+  // Código de barras ("¿qué producto es?")
+  // ------------------------------------------------------------------
+
+  /// Busca el código de barras girando el producto y dice qué es.
+  /// Los avisos de peligro siguen activos mientras tanto.
+  Future<void> reconocerProducto() async {
+    if (_faltaCamara()) return;
+    if (_busqueda != null) {
+      _busqueda = null;
+      _pulso.detener();
+    }
+    _lectura = null;
+
+    final guia = GuiaCodigo(inicio: DateTime.now());
+    _escaneo = guia;
+    _decir(GuiaCodigo.mensajeInicial);
+    _notificar();
+
+    String? codigo;
+    while (_activo && identical(_escaneo, guia)) {
+      if (_escuchando || _pensando) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        continue;
+      }
+      final leidos = await _leerCodigos();
+      if (!_activo || !identical(_escaneo, guia)) return; // la cancelaron
+      final paso = guia.procesar(leidos ?? const [], DateTime.now());
+      if (paso.mensaje != null) _decir(paso.mensaje!);
+      if (paso.terminada) {
+        codigo = paso.codigo;
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+    if (codigo == null) {
+      if (identical(_escaneo, guia)) _escaneo = null;
+      _notificar();
+      return;
+    }
+
+    unawaited(_pulso.exito()); // vibración: "¡lo encontré!"
+    _decir('Encontré el código. Buscando el producto…');
+    final r = await _productos.buscar(codigo);
+    if (!_activo || !identical(_escaneo, guia)) return;
+    _escaneo = null;
+    _decir(switch (r.estado) {
+      EstadoBusquedaProducto.encontrado => describirProducto(r.producto!),
+      EstadoBusquedaProducto.noEncontrado => textoProductoNoEncontrado,
+      EstadoBusquedaProducto.sinInternet => textoProductoSinInternet,
+    });
+  }
+
+  /// Toma una foto y devuelve los códigos de barras que ve (null si falló).
+  Future<List<String>?> _leerCodigos() {
+    return _enCola<List<String>?>(() async {
+      final ruta = await _fuente.capturarFoto();
+      _registrarCaptura(ruta != null);
+      if (ruta == null) return null;
+      try {
+        return await _codigos.leer(ruta);
+      } catch (e) {
+        debugPrint('Error al leer código de barras: $e');
+        return null;
+      } finally {
+        try {
+          await File(ruta).delete();
+        } catch (_) {}
+      }
+    });
+  }
+
   /// Termina la guía de lectura (comando "para" o botón Terminar).
   void detenerLectura() {
-    if (_lectura == null) return;
+    if (_lectura == null && _escaneo == null) return;
+    final eraCodigo = _escaneo != null;
     _lectura = null;
-    _decir('Listo, dejé de leer.');
+    _escaneo = null;
+    _decir(eraCodigo ? 'Listo, dejé de buscar el código.' : 'Listo, dejé de leer.');
   }
 
   /// Toma una foto y devuelve el texto que encontró (null si falló la foto).
