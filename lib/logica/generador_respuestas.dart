@@ -423,5 +423,6 @@ const String textoAyudaVoz =
 const String textoActivarGuia =
     'Modo guía activado. Te avisaré si detecto obstáculos, puertas, escaleras '
     'o semáforos en rojo o verde. '
+    'Sostén el teléfono a la altura del pecho, con la cámara hacia adelante. '
     'Puedo no ver algunas, sobre todo las escaleras que bajan. '
     'Soy un apoyo, no reemplazo tu bastón. Di: para, cuando quieras terminar.';

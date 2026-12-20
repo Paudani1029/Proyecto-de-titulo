@@ -24,6 +24,7 @@ import '../services/productos_service.dart';
 import '../services/pulso_proximidad.dart';
 import '../services/recordatorios_service.dart';
 import '../services/sensor_caidas.dart';
+import '../services/sensor_inclinacion.dart';
 import '../services/servicios_telefono.dart';
 import '../services/vibrador_avisos.dart';
 import '../services/voz_service.dart';
@@ -38,6 +39,7 @@ import 'guia_lectura.dart';
 import 'lector_textos.dart';
 import 'interprete_comandos.dart';
 import 'medicamentos.dart';
+import 'orientacion_camara.dart';
 import 'puertas_y_escaleras.dart';
 import 'semaforos.dart';
 import 'velocidad_voz.dart';
@@ -68,6 +70,7 @@ class Asistente extends ChangeNotifier {
     VozService? voz,
     ComandosVozService? comandos,
     PulsoProximidad? pulso,
+    SensorInclinacion? inclinacion,
     VibradorAvisos? vibrador,
     LectorTexto? lector,
     LectorCodigos? codigos,
@@ -84,6 +87,7 @@ class Asistente extends ChangeNotifier {
         _fuente = fuente ?? FuenteImagenTelefono(),
         _fuenteFija = fuente != null,
         _pulso = pulso ?? PulsoProximidad(),
+        _inclinacion = inclinacion ?? SensorInclinacionAcelerometro(),
         _vibrador = vibrador ?? VibradorAvisos(),
         _detector = detector ?? DetectorOnnx(),
         _voz = voz ?? VozService(),
@@ -95,6 +99,7 @@ class Asistente extends ChangeNotifier {
   final VozService _voz;
   final ComandosVozService _comandos;
   final PulsoProximidad _pulso;
+  final SensorInclinacion _inclinacion; // hacia dónde apunta la cámara (modo guía)
   final VibradorAvisos _vibrador; // los avisos de peligro también se sienten
   final LectorTexto _lector;
   final LectorCodigos _codigos;
@@ -196,6 +201,7 @@ class Asistente extends ChangeNotifier {
   final Map<String, DateTime> _ultimasAlertas = {};
   final _confirmador = ConfirmadorPuertasEscaleras();
   final _semaforo = VigiaSemaforo();
+  final _orientacion = VigiaOrientacion();
   bool _huboAlerta = false;
   bool _huboEscalera = false;
   int _libres = 0;
@@ -220,6 +226,7 @@ class Asistente extends ChangeNotifier {
     unawaited(_activacion.detener());
     _relojRemedios?.cancel();
     _sensorCaidas.detener();
+    _inclinacion.detener();
     emergencia.dispose();
     unawaited(_pulso.liberar());
     _lector.liberar();
@@ -1169,8 +1176,15 @@ class Asistente extends ChangeNotifier {
     _ultimasAlertas.clear();
     _confirmador.reiniciar();
     _semaforo.reiniciar();
+    _orientacion.reiniciar();
+    _inclinacion.iniciar(
+        (x, y, z) => _orientacion.procesar(x, y, z, DateTime.now()));
     _decir(textoActivarGuia);
   }
+
+  /// true si conviene avisar hacia dónde apunta la cámara. Con Lumina Cam no:
+  /// el sensor es del teléfono, no de la cámara.
+  bool get _revisaOrientacion => _modoGuia && _fuente is FuenteImagenTelefono;
 
   void _desactivarGuia() {
     if (!_modoGuia) {
@@ -1178,6 +1192,7 @@ class Asistente extends ChangeNotifier {
       return;
     }
     _modoGuia = false;
+    _inclinacion.detener();
     _decir('Guía terminada. Sigo atento a vehículos cercanos.');
   }
 
@@ -1218,6 +1233,15 @@ class Asistente extends ChangeNotifier {
       unawaited(_vibrador.vibrar(avisoDeSemaforo(semaforo)));
       _decir(semaforo);
       return;
+    }
+
+    // Si la cámara mira el suelo o el cielo, la guía no ve el camino
+    if (guia && _revisaOrientacion && !avisoPeligro && !_escuchando && !_pensando) {
+      final orientacion = _orientacion.mensaje(DateTime.now());
+      if (orientacion != null) {
+        _decir(orientacion);
+        return;
+      }
     }
 
     if (!avisoPeligro && !_escuchando && !_pensando) {
@@ -1273,7 +1297,9 @@ class Asistente extends ChangeNotifier {
       _libres = 0; // el peligro sigue ahí, pero ya se avisó
     } else {
       _libres++;
-      if (_modoGuia && _huboAlerta && _libres >= 2) {
+      // Con la cámara mirando el suelo, "el frente está libre" sería engañoso
+      final veElCamino = !_revisaOrientacion || _orientacion.bienOrientada;
+      if (_modoGuia && _huboAlerta && _libres >= 2 && veElCamino) {
         _huboAlerta = false;
         // Perder de vista una escalera no significa que ya no esté: puede haber
         // quedado bajo la cámara, justo a los pies.
