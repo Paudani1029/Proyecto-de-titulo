@@ -1,4 +1,5 @@
 import '../models/catalogo_clases.dart';
+import '../models/clases_coco.dart' show NombreClase;
 import '../models/deteccion.dart';
 import 'puertas_y_escaleras.dart';
 
@@ -174,37 +175,125 @@ String _unir(List<String> partes) {
   return '$inicio y ${partes.last}';
 }
 
-/// "¿Qué tengo enfrente?"
-/// String describirEscena(List<Deteccion> detecciones, {int maximo = 4}) {
-String describirEscena(List<Deteccion> detecciones) {
-  if (detecciones.isEmpty) {
-    return 'No detecto objetos conocidos frente a ti.';
+/// Plural de un nombre en español: "silla" → "sillas", "avión" → "aviones",
+/// "control remoto" → "controles remotos", "silla de ruedas" → "sillas de ruedas".
+String pluralDe(String nombre) {
+  final palabras = nombre.split(' ');
+  for (var i = 0; i < palabras.length; i++) {
+    // Lo que va después de "de", "para"... no cambia ("cepillos de dientes")
+    if (const {'de', 'del', 'para', 'con', 'a', 'al'}.contains(palabras[i])) break;
+    palabras[i] = _pluralPalabra(palabras[i]);
   }
+  return palabras.join(' ');
+}
 
-  final ordenadas = [...detecciones]..sort((a, b) => b.area.compareTo(a.area));
-  final frases = <String>[];
+String _pluralPalabra(String p) {
+  if (p.isEmpty) return p;
+  const sinTilde = {'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u'};
+  final ultima = p[p.length - 1];
+  if ('aeiouáéó'.contains(ultima)) return '${p}s';
+  if (ultima == 'z') return '${p.substring(0, p.length - 1)}ces';
+  // "avión" → "aviones", "francés" → "franceses": la tilde se va
+  if (p.length >= 2 && 'ns'.contains(ultima) && sinTilde.containsKey(p[p.length - 2])) {
+    return '${p.substring(0, p.length - 2)}${sinTilde[p[p.length - 2]]}${ultima}es';
+  }
+  if (ultima == 's' || ultima == 'x') {
+    // "bus" → "buses", pero "lavamanos" y "paraguas" no cambian
+    final silabas = RegExp(r'[aeiouáéíóú]+').allMatches(p).length;
+    return silabas <= 1 ? '${p}es' : p;
+  }
+  return '${p}es';
+}
 
-///  for (final d in ordenadas.take(maximo)) {
-  for (final d in ordenadas) {
+const List<String> _numeros = [
+  '', 'un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez',
+];
+
+/// "una silla", "dos sillas", "varios autos".
+String _cuantos(NombreClase? nombre, String clase, int cantidad) {
+  if (nombre == null) return cantidad == 1 ? clase : '$cantidad $clase';
+  // "unos lentes", "unas llaves": ya es plural, contar suena raro
+  if (cantidad == 1 || nombre.esPlural) return nombre.conIndefinido;
+  final femenino = nombre.articulo == 'la';
+  final numero = cantidad < _numeros.length
+      ? _numeros[cantidad]
+      : (femenino ? 'varias' : 'varios');
+  return '$numero ${pluralDe(nombre.nombre)}';
+}
+
+/// Al describir, desde qué tamaño se dice "muy cerca". Es más exigente que
+/// [umbralMuyCerca] (que usa la búsqueda): una persona de pie que ocupa el 35 %
+/// de la foto está a unos 3 o 4 metros, y decir "muy cerca" de todo cansa.
+/// Al 70 % está a unos 2 metros. Puertas y escaleras usan sus propios umbrales.
+const double umbralMuyCercaEscena = 0.70;
+
+/// Cuántos grupos de objetos se nombran como máximo. El resto se resume.
+const int maximoEnDescripcion = 5;
+
+class _Grupo {
+  _Grupo(this.clase, this.zona);
+  final String clase;
+  final String zona;
+  int cantidad = 0;
+  double mayorArea = 0;
+  bool muyCerca = false;
+}
+
+/// "¿Qué tengo enfrente?"
+///
+/// Agrupa por zona (frente, izquierda, derecha) y cuenta los repetidos:
+/// "Frente a ti hay una silla muy cerca y dos mesas. A tu izquierda, una persona."
+/// Solo dice "muy cerca" de lo que está muy cerca, y como mucho nombra
+/// [maximoEnDescripcion] cosas, las más grandes (las más cercanas).
+String describirEscena(List<Deteccion> detecciones) {
+  const nada = 'No detecto objetos conocidos frente a ti.';
+
+  // Agrupar por clase y zona
+  final grupos = <String, _Grupo>{};
+  for (final d in detecciones) {
     // Zapatillas, cinturones... que lleva puestos alguien: solo meten ruido
     if (prendasYAccesorios.contains(d.clase)) continue;
-    final base = nombreDeClase(d.clase)?.conIndefinido ?? d.clase;
-    final cerca = d.alto >= muyCercaDe(d.clase) ? ' muy cerca' : '';
-    final relCerca = d.alto >= cercaDe(d.clase) ? ' cerca' : '';
-    final lejos = d.alto <= lejosDe(d.clase) ? ' a lo lejos' : '';
-    final pos = posicionTexto(d.centroX);
-    frases.add((pos.isEmpty ? '$base$cerca' : '$base$cerca $pos') 
-        + (relCerca.isNotEmpty ? relCerca : '') 
-        + (lejos.isNotEmpty ? lejos : ''));
+    final zona = posicionTexto(d.centroX);
+    final g = grupos.putIfAbsent('${d.clase}|$zona', () => _Grupo(d.clase, zona));
+    g.cantidad++;
+    if (d.area > g.mayorArea) g.mayorArea = d.area;
+    final umbral = muyCercaDe(d.clase) > umbralMuyCercaEscena
+        ? muyCercaDe(d.clase)
+        : umbralMuyCercaEscena;
+    if (d.alto >= umbral) g.muyCerca = true;
   }
+  if (grupos.isEmpty) return nada;
 
-  // Quita frases repetidas (dos botellas en el mismo lugar)
-  final unicas = <String>[];
-  for (final f in frases) {
-    if (!unicas.contains(f)) unicas.add(f);
+  // Lo más grande primero (lo más cercano o importante)
+  final ordenados = grupos.values.toList()
+    ..sort((a, b) => b.mayorArea.compareTo(a.mayorArea));
+  final nombrados = ordenados.take(maximoEnDescripcion).toList();
+  final restantes = ordenados
+      .skip(maximoEnDescripcion)
+      .fold<int>(0, (suma, g) => suma + g.cantidad);
+
+  // Frente primero, después izquierda y derecha
+  const ordenZonas = ['frente a ti', '', 'a tu izquierda', 'a tu derecha'];
+  final frases = <String>[];
+  for (final zona in ordenZonas) {
+    final aqui = nombrados.where((g) => g.zona == zona).toList();
+    if (aqui.isEmpty) continue;
+    final cosas = [
+      for (final g in aqui)
+        '${_cuantos(nombreDeClase(g.clase), g.clase, g.cantidad)}'
+            '${g.muyCerca ? ' muy cerca' : ''}',
+    ];
+    final lugar = zona.isEmpty ? 'frente a ti' : zona;
+    final mayuscula = lugar[0].toUpperCase() + lugar.substring(1);
+    // La primera frase lleva "hay"; las siguientes, solo una coma
+    frases.add(frases.isEmpty
+        ? '$mayuscula hay ${_unir(cosas)}.'
+        : '$mayuscula, ${_unir(cosas)}.');
   }
-  if (unicas.isEmpty) return 'No detecto objetos conocidos frente a ti.';
-  return 'Veo ${_unir(unicas)}.';
+  if (restantes > 0) {
+    frases.add(restantes == 1 ? 'Y una cosa más.' : 'Y otras $restantes cosas más.');
+  }
+  return frases.join(' ');
 }
 
 /// "¿Dónde está la botella?"
