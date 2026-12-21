@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../logica/asistente.dart';
 import '../logica/velocidad_voz.dart';
@@ -15,6 +16,7 @@ import '../services/preferencias_camara.dart';
 import '../services/preferencias_emergencia.dart';
 import '../services/pulso_proximidad.dart';
 import '../services/recordatorios_service.dart';
+import '../services/registro_avisos_service.dart';
 import '../services/servicios_telefono.dart';
 import '../services/vibrador_avisos.dart';
 import '../theme/lumina_tema.dart';
@@ -194,6 +196,7 @@ class _ContenidoAyuda extends StatelessWidget {
           _linea(c, '“Para”', ' termina la guía.'),
           _linea(c, '“Repite”', ' vuelve a decir el último mensaje (o toca el último mensaje).'),
           _linea(c, '“Habla más rápido”', ' o “más lento”, o “velocidad normal”. También en Ajustes.'),
+          _linea(c, '“Falso aviso”', ' justo después de un aviso equivocado: queda anotado para mejorar las pruebas.'),
           const SizedBox(height: 12),
           BotonPrimario(
             texto: 'Entendido',
@@ -646,6 +649,10 @@ class _ContenidoAjustes extends StatelessWidget {
 
           // Comparar modelos de detección (herramienta de desarrollo)
           const _TarjetaBanco(),
+          const SizedBox(height: 16),
+
+          // Avisos marcados como falsos en las pruebas en la calle
+          const _TarjetaRegistroAvisos(),
           const SizedBox(height: 16),
 
           // Cuenta
@@ -1559,6 +1566,114 @@ class _TarjetaRemediosState extends State<_TarjetaRemedios> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Registro de avisos para las pruebas en la calle: cuántos hubo de cada tipo
+/// y cuántos se marcaron como falsos ("falso aviso"). Se copia como tabla.
+class _TarjetaRegistroAvisos extends StatelessWidget {
+  const _TarjetaRegistroAvisos();
+
+  Future<void> _copiar(BuildContext context) async {
+    final avisos = ScaffoldMessenger.of(context);
+    final registro = RegistroAvisosService.instancia.registro;
+    if (registro.entradas.isEmpty) {
+      avisos.showSnackBar(const SnackBar(content: Text('No hay avisos para copiar.')));
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: registro.aCsv()));
+    avisos.showSnackBar(const SnackBar(
+      content: Text('Registro copiado. Pégalo en un correo o en una planilla.'),
+    ));
+  }
+
+  Future<void> _borrar(BuildContext context) async {
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Borrar el registro de avisos?'),
+        content: const Text('Se borran todos los avisos anotados. No se puede deshacer.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Borrar'),
+          ),
+        ],
+      ),
+    );
+    if (seguro == true) RegistroAvisosService.instancia.borrar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LuminaColors.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: c.surfaceMuted,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const _IconoCaja(Icons.fact_check),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'Registro de avisos',
+                        style: estiloTexto(20, FontWeight.w800, c.ink),
+                      ),
+                    ),
+                    Text(
+                      'Para probar el modo guía. Di “falso aviso” justo '
+                      'después de un aviso equivocado.',
+                      style: estiloTexto(16, FontWeight.w400, c.inkMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          ValueListenableBuilder<int>(
+            valueListenable: RegistroAvisosService.instancia.version,
+            builder: (context, _, _) => Text(
+              RegistroAvisosService.instancia.registro.resumen(),
+              style: estiloTexto(16, FontWeight.w600, c.ink, altura: 1.5),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: () => _copiar(context),
+                child: Text('Copiar registro',
+                    style: estiloTexto(16, FontWeight.w700, c.brand)),
+              ),
+              TextButton(
+                onPressed: () => _borrar(context),
+                child: Text('Borrar registro',
+                    style: estiloTexto(16, FontWeight.w700, c.inkMuted)),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

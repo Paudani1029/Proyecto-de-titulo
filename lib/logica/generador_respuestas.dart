@@ -2,6 +2,7 @@ import '../models/catalogo_clases.dart';
 import '../models/clases_coco.dart' show NombreClase;
 import '../models/deteccion.dart';
 import 'puertas_y_escaleras.dart';
+import 'seguimiento_vehiculos.dart';
 
 // ---------------------------------------------------------------------------
 // Umbrales. Son una APROXIMACIÓN: sin sensor de distancia, "cerca" se estima
@@ -43,7 +44,7 @@ const double umbralLejos = 0.05;
 
 
 /// Lo que se mueve y puede atropellar o empujar: avisa aunque no esté en modo guía.
-const Set<String> _vehiculosYAnimales = {
+const Set<String> vehiculosYAnimales = {
   // COCO
   'car',
   'truck',
@@ -337,21 +338,56 @@ String responderBusqueda({
 
 /// Un aviso de peligro.
 class Alerta {
-  const Alerta(this.clave, this.mensaje, {this.urgente = false});
+  const Alerta(
+    this.clave,
+    this.mensaje, {
+    this.urgente = false,
+    this.repetirCada = repetirAvisoNormal,
+    this.deteccion,
+  });
 
   /// Identifica el aviso para no repetirlo seguido (ej. 'car:a tu derecha').
   final String clave;
   final String mensaje;
   final bool urgente;
+
+  /// Tiempo mínimo antes de repetir el mismo aviso.
+  final Duration repetirCada;
+
+  /// Lo que lo provocó (para el registro de avisos de prueba).
+  final Deteccion? deteccion;
+}
+
+/// Un mismo aviso no se repite antes de esto.
+const Duration repetirAvisoNormal = Duration(seconds: 8);
+
+/// Algo que se acerca se vuelve a avisar antes: la situación cambia rápido.
+const Duration repetirAvisoAcercandose = Duration(seconds: 4);
+
+/// Un vehículo detenido (estacionado) se avisa una vez y no se repite seguido.
+const Duration repetirAvisoDetenido = Duration(seconds: 45);
+
+/// Si algo viene hacia la persona, se avisa aunque todavía se vea más chico.
+const double umbralVehiculoAcercandose = 0.12;
+
+/// "detenido", "detenida" o "quieto" (los animales no están detenidos).
+String _quieto(String clase, String? articulo) {
+  final femenino = articulo == 'la';
+  if (const {'dog', 'horse'}.contains(clase)) return femenino ? 'quieta' : 'quieto';
+  return femenino ? 'detenida' : 'detenido';
 }
 
 /// Revisa las detecciones y devuelve los avisos de peligro.
 ///
 /// - Modo vigilancia (por defecto): solo vehículos, bicicletas y perros cerca.
 /// - Modo guía: además escaleras, puertas, personas muy cerca y obstáculos fijos.
+///
+/// Con [movimiento] (de SeguidorVehiculos), los vehículos que se acercan se
+/// avisan antes y con urgencia, y los detenidos no se repiten seguido.
 List<Alerta> evaluarRiesgos(
   List<Deteccion> detecciones, {
   required bool modoGuia,
+  Movimiento Function(Deteccion)? movimiento,
 }) {
   final alertas = <Alerta>[];
 
@@ -364,19 +400,40 @@ List<Alerta> evaluarRiesgos(
     final pos = posicionTexto(x);
     final enCentro = x > 0.25 && x < 0.75;
 
-    if (_vehiculosYAnimales.contains(d.clase)) {
+    if (vehiculosYAnimales.contains(d.clase)) {
       final amplio = x > 0.15 && x < 0.85;
       final umbral = modoGuia ? umbralVehiculoGuia : umbralVehiculoVigilancia;
-      if (amplio && d.alto >= umbral) {
+      final mov = movimiento?.call(d) ?? Movimiento.desconocido;
+      if (!amplio || mov == Movimiento.alejandose) {
+        // Lejos del camino, o se está yendo: no hace falta avisar
+      } else if (mov == Movimiento.acercandose &&
+          d.alto >= umbralVehiculoAcercandose) {
+        alertas.add(Alerta(
+          '${d.clase}:acerca:$pos',
+          'Cuidado, $sujeto cada vez más cerca, $pos.',
+          urgente: true,
+          repetirCada: repetirAvisoAcercandose,
+          deteccion: d,
+        ));
+      } else if (d.alto >= umbral && mov == Movimiento.detenido) {
+        // Misma clave que el aviso normal: si ya se dijo, espera más para repetir
+        alertas.add(Alerta(
+          '${d.clase}:$pos',
+          'Hay $sujeto ${_quieto(d.clase, nombre?.articulo)}, $pos.',
+          repetirCada: repetirAvisoDetenido,
+          deteccion: d,
+        ));
+      } else if (d.alto >= umbral) {
         alertas.add(Alerta(
           '${d.clase}:$pos',
           'Cuidado, $sujeto muy cerca, $pos.',
           urgente: true,
+          deteccion: d,
         ));
       }
     } else if (modoGuia && d.clase == 'person') {
       if (enCentro && d.alto >= umbralPersonaGuia) {
-        alertas.add(Alerta('person:$pos', 'Persona muy cerca, $pos.'));
+        alertas.add(Alerta('person:$pos', 'Persona muy cerca, $pos.', deteccion: d));
       }
       // AGREGAR MÁS CICLOS IF PARA UMBRALES CERCA, LEJOS Y MUY LEJOS
     } else if (modoGuia && d.clase == 'stairs') {
@@ -387,15 +444,16 @@ List<Alerta> evaluarRiesgos(
           'Cuidado, hay una escalera $pos. Puede subir o bajar: '
               'detente y busca el primer peldaño con el bastón.',
           urgente: true,
+          deteccion: d,
         ));
       }
     } else if (modoGuia && d.clase == 'door') {
       if (avisaPuerta(d)) {
-        alertas.add(Alerta('door:$pos', 'Hay una puerta $pos.'));
+        alertas.add(Alerta('door:$pos', 'Hay una puerta $pos.', deteccion: d));
       }
     } else if (modoGuia && _obstaculosFijos.contains(d.clase)) {
       if (enCentro && d.alto >= umbralObstaculoGuia) {
-        alertas.add(Alerta('${d.clase}:$pos', 'Hay $sujeto $pos.'));
+        alertas.add(Alerta('${d.clase}:$pos', 'Hay $sujeto $pos.', deteccion: d));
       }
     }
   }

@@ -23,6 +23,7 @@ import '../services/preferencias_emergencia.dart';
 import '../services/productos_service.dart';
 import '../services/pulso_proximidad.dart';
 import '../services/recordatorios_service.dart';
+import '../services/registro_avisos_service.dart';
 import '../services/sensor_caidas.dart';
 import '../services/sensor_inclinacion.dart';
 import '../services/servicios_telefono.dart';
@@ -39,8 +40,11 @@ import 'guia_lectura.dart';
 import 'lector_textos.dart';
 import 'interprete_comandos.dart';
 import 'medicamentos.dart';
+import 'movimiento_usuario.dart';
 import 'orientacion_camara.dart';
 import 'puertas_y_escaleras.dart';
+import 'registro_avisos.dart';
+import 'seguimiento_vehiculos.dart';
 import 'semaforos.dart';
 import 'velocidad_voz.dart';
 import 'vibracion_avisos.dart';
@@ -202,6 +206,9 @@ class Asistente extends ChangeNotifier {
   final _confirmador = ConfirmadorPuertasEscaleras();
   final _semaforo = VigiaSemaforo();
   final _orientacion = VigiaOrientacion();
+  final _seguidor = SeguidorVehiculos(); // ¿el vehículo se acerca o está detenido?
+  final _movimiento = DetectorMovimiento(); // ¿la persona camina o está quieta?
+  RegistroAvisosService get _registro => RegistroAvisosService.instancia;
   bool _huboAlerta = false;
   bool _huboEscalera = false;
   int _libres = 0;
@@ -558,6 +565,8 @@ class Asistente extends ChangeNotifier {
         // Sin await: la guía dura varios segundos y el círculo debe seguir
         // respondiendo (para decir "para", por ejemplo)
         unawaited(leerTexto(que: c.queLeer));
+      case TipoComando.falsoAviso:
+        marcarAvisoFalso();
       case TipoComando.producto:
         unawaited(reconocerProducto());
       case TipoComando.queHayEnfrente:
@@ -1176,11 +1185,22 @@ class Asistente extends ChangeNotifier {
     _ultimasAlertas.clear();
     _confirmador.reiniciar();
     _semaforo.reiniciar();
+    _seguidor.reiniciar();
     _orientacion.reiniciar();
-    _inclinacion.iniciar(
-        (x, y, z) => _orientacion.procesar(x, y, z, DateTime.now()));
+    _movimiento.reiniciar();
+    _inclinacion.iniciar((x, y, z) {
+      final ahora = DateTime.now();
+      _orientacion.procesar(x, y, z, ahora);
+      _movimiento.procesar(x, y, z, ahora);
+    });
     _decir(textoActivarGuia);
   }
+
+  /// La persona está quieta y no hay vehículos a la vista: se puede mirar
+  /// menos seguido y ahorrar batería. Apenas camina o aparece un vehículo,
+  /// vuelve al ritmo normal.
+  bool get _guiaEnReposo =>
+      _modoGuia && _movimiento.quieto && !_seguidor.hayVehiculos && _busqueda == null;
 
   /// true si conviene avisar hacia dónde apunta la cámara. Con Lumina Cam no:
   /// el sensor es del teléfono, no de la cámara.
@@ -1210,7 +1230,7 @@ class Asistente extends ChangeNotifier {
           : (_lupaAbierta && camaraEsp32 != null)
               ? 300 // la lupa muestra las fotos de Lumina Cam
               : _modoGuia
-                  ? 400
+                  ? (_guiaEnReposo ? 1000 : 400)
                   : 1200;
       await Future<void>.delayed(Duration(milliseconds: pausa));
     }
@@ -1230,7 +1250,11 @@ class Asistente extends ChangeNotifier {
     final semaforo = guia && _modoGuia ? _semaforo.mensaje : null;
     if (semaforo != null && !avisoPeligro && !_escuchando && !_pensando) {
       _semaforo.dicho();
-      unawaited(_vibrador.vibrar(avisoDeSemaforo(semaforo)));
+      final aviso = avisoDeSemaforo(semaforo);
+      unawaited(_vibrador.vibrar(aviso));
+      _anotarAviso(
+          aviso == AvisoVibracion.semaforoRojo ? 'semaforo:rojo' : 'semaforo:verde',
+          semaforo, null, DateTime.now());
       _decir(semaforo);
       return;
     }
@@ -1251,6 +1275,26 @@ class Asistente extends ChangeNotifier {
     }
   }
 
+  /// Anota el aviso en el registro de pruebas (Ajustes → Registro de avisos).
+  void _anotarAviso(String clave, String mensaje, Deteccion? d, DateTime hora) {
+    _registro.anotar(EntradaAviso(
+      hora: hora,
+      clave: clave,
+      mensaje: mensaje,
+      alto: d?.alto,
+      centroX: d?.centroX,
+      confianza: d?.confianza,
+    ));
+  }
+
+  /// "Falso aviso": marca el último aviso como equivocado.
+  void marcarAvisoFalso() {
+    final e = _registro.marcarFalso(DateTime.now());
+    _decir(e == null
+        ? 'No hay un aviso reciente para anotar. Dilo justo después del aviso.'
+        : 'Anotado como aviso falso.');
+  }
+
   /// Lee el color de los semáforos que están al frente (solo en el modo guía).
   /// Si no hay ninguno, cuenta como una foto sin color.
   Future<void> _mirarSemaforos(String ruta, List<Deteccion> detecciones) async {
@@ -1261,18 +1305,19 @@ class Asistente extends ChangeNotifier {
 
   /// Devuelve true si dijo un aviso de peligro.
   Future<bool> _revisarPeligros(List<Deteccion> detecciones) async {
-
-    final alertas = evaluarRiesgos(
-      _modoGuia ? _confirmador.filtrar(detecciones) : detecciones,
-      modoGuia: _modoGuia,
-    );
     final ahora = DateTime.now();
+    final paraRevisar = _modoGuia ? _confirmador.filtrar(detecciones) : detecciones;
+    _seguidor.procesar(paraRevisar, ahora, vehiculosYAnimales);
+    final alertas = evaluarRiesgos(
+      paraRevisar,
+      modoGuia: _modoGuia,
+      movimiento: _seguidor.movimientoDe,
+    );
 
-    // No repetir el mismo aviso durante 8 segundos
+    // No repetir el mismo aviso seguido (8 s; menos si se acerca, más si está detenido)
     final nuevas = alertas.where((a) {
       final ultima = _ultimasAlertas[a.clave];
-      return ultima == null ||
-          ahora.difference(ultima) > const Duration(seconds: 8);
+      return ultima == null || ahora.difference(ultima) > a.repetirCada;
     }).toList();
 
     if (nuevas.isNotEmpty) {
@@ -1291,7 +1336,11 @@ class Asistente extends ChangeNotifier {
       // Vibra al tiro, antes de la voz: se siente aunque la calle esté ruidosa
       final aviso = avisoMasImportante(nuevas);
       if (aviso != null) unawaited(_vibrador.vibrar(aviso));
-      _decir(nuevas.take(2).map((a) => a.mensaje).join(' '));
+      final dichas = nuevas.take(2).toList();
+      for (final a in dichas) {
+        _anotarAviso(a.clave, a.mensaje, a.deteccion, ahora);
+      }
+      _decir(dichas.map((a) => a.mensaje).join(' '));
       return true;
     } else if (alertas.isNotEmpty) {
       _libres = 0; // el peligro sigue ahí, pero ya se avisó

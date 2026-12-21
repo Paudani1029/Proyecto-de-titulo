@@ -29,6 +29,7 @@ enum TipoComando {
   vozMasLenta,
   vozNormal,
   producto,
+  falsoAviso,
   desconocido,
 }
 
@@ -205,6 +206,16 @@ Comando interpretarComando(String frase) {
       tiene(['que', 'cual', 'reconoce', 'identifica']) &&
       !_patronDonde.hasMatch(t)) {
     return const Comando(TipoComando.cualMedicamento);
+  }
+
+  // 0.8) Registro de pruebas: "falso aviso" (no confundir con "falsa alarma",
+  // que cancela una emergencia)
+  if (contiene('falso aviso') ||
+      contiene('aviso falso') ||
+      contiene('aviso equivocado') ||
+      contiene('aviso incorrecto') ||
+      contiene('te equivocaste')) {
+    return const Comando(TipoComando.falsoAviso);
   }
 
   // 1) Detener la guía ("para", "silencio", "detente")

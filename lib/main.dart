@@ -17,6 +17,7 @@ import 'services/recordatorios_service.dart';
 import 'services/palabra_activacion_service.dart';
 import 'services/preferencias_service.dart';
 import 'services/preferencias_voz.dart';
+import 'services/registro_avisos_service.dart';
 import 'services/vibrador_avisos.dart';
 import 'theme/lumina_tema.dart';
 
@@ -43,6 +44,7 @@ Future<void> main() async {
   // Velocidad de la voz (solo en este teléfono).
   await PreferenciasVoz.cargar();
   await VibradorAvisos.cargar();
+  await RegistroAvisosService.instancia.cargar();
 
   // Si el micrófono se abre al decir "Lumina".
   await PreferenciasActivacion.cargar();
